@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import type { PvTableData } from "@/lib/admin/fetch-pv";
 
@@ -9,6 +9,9 @@ const PERIODS = [
   { days: 14, label: "14日" },
   { days: 30, label: "30日" },
 ] as const;
+
+const CELL =
+  "border border-slate-200 px-1.5 py-1 text-xs leading-tight";
 
 function shortDateLabel(iso: string): string {
   const [, m, d] = iso.split("-");
@@ -21,20 +24,10 @@ function weekdayLabel(iso: string): string {
   return ["日", "月", "火", "水", "木", "金", "土"][wd] ?? "";
 }
 
-function cellStyle(count: number, max: number): CSSProperties | undefined {
-  if (count <= 0 || max <= 0) return undefined;
-  const t = Math.min(1, count / max);
-  const alpha = 0.12 + t * 0.55;
-  return { backgroundColor: `rgba(15, 76, 129, ${alpha})` };
-}
-
 export function PvTable({ data }: { data: PvTableData }) {
   const [days, setDays] = useState<(typeof PERIODS)[number]["days"]>(14);
 
-  const dates = useMemo(() => {
-    const slice = data.dates.slice(-days);
-    return slice;
-  }, [data.dates, days]);
+  const dates = useMemo(() => data.dates.slice(-days), [data.dates, days]);
 
   const enriched = useMemo(() => {
     return data.rows.map((row) => {
@@ -42,17 +35,6 @@ export function PvTable({ data }: { data: PvTableData }) {
       return { ...row, periodTotal };
     });
   }, [data.rows, dates]);
-
-  const maxDaily = useMemo(() => {
-    let max = 0;
-    for (const row of enriched) {
-      for (const d of dates) {
-        const v = row.daily[d] ?? 0;
-        if (v > max) max = v;
-      }
-    }
-    return max;
-  }, [enriched, dates]);
 
   const periodSum = useMemo(
     () => enriched.reduce((s, r) => s + r.periodTotal, 0),
@@ -123,11 +105,13 @@ export function PvTable({ data }: { data: PvTableData }) {
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white">
         <table className="min-w-full border-collapse text-left text-sm">
           <thead>
-            <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
-              <th className="sticky left-0 z-20 min-w-[200px] bg-slate-50 px-3 py-2.5 font-semibold md:min-w-[280px]">
+            <tr className="bg-slate-50 text-xs text-slate-600">
+              <th
+                className={`${CELL} sticky left-0 z-20 min-w-[180px] bg-slate-50 px-2 font-semibold md:min-w-[240px]`}
+              >
                 記事
               </th>
               {dates.map((d) => {
@@ -136,54 +120,52 @@ export function PvTable({ data }: { data: PvTableData }) {
                 return (
                   <th
                     key={d}
-                    className={`min-w-[44px] px-1.5 py-2 text-center font-semibold ${
-                      isToday ? "bg-navy-50 text-navy-800" : ""
-                    } ${isSun && !isToday ? "text-red-500/80" : ""}`}
+                    className={`${CELL} min-w-[40px] text-center font-semibold ${
+                      isToday ? "bg-slate-100 text-slate-900" : "bg-slate-50"
+                    } ${isSun && !isToday ? "text-red-600" : ""}`}
                     title={d}
                   >
-                    <div className="leading-tight">{shortDateLabel(d)}</div>
-                    <div className="text-[10px] font-normal opacity-80">
+                    <div className="leading-none">{shortDateLabel(d)}</div>
+                    <div className="mt-0.5 text-[10px] font-normal opacity-80">
                       {weekdayLabel(d)}
                     </div>
                   </th>
                 );
               })}
-              <th className="min-w-[56px] px-2 py-2.5 text-right font-semibold">
+              <th
+                className={`${CELL} min-w-[48px] bg-slate-50 px-2 text-right font-semibold`}
+              >
                 期間
               </th>
-              <th className="min-w-[56px] px-3 py-2.5 text-right font-semibold">
+              <th
+                className={`${CELL} min-w-[48px] bg-slate-50 px-2 text-right font-semibold`}
+              >
                 累計
               </th>
             </tr>
           </thead>
           <tbody>
             {enriched.map((row) => (
-              <tr
-                key={row.id}
-                className="border-b border-slate-100 last:border-0 hover:bg-slate-50/80"
-              >
-                <td className="sticky left-0 z-10 max-w-[280px] bg-white px-3 py-2.5">
+              <tr key={row.id} className="hover:bg-slate-50/70">
+                <td
+                  className={`${CELL} sticky left-0 z-10 max-w-[240px] bg-white px-2`}
+                >
                   <Link
                     href={`/admin/articles/${row.id}`}
-                    className="line-clamp-2 font-medium text-slate-900 hover:text-navy-700 hover:underline"
+                    className="block truncate text-[13px] font-medium text-slate-900 hover:text-navy-700 hover:underline"
                     title={row.title}
                   >
                     {row.title}
                   </Link>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
-                    {row.categoryName}
-                  </p>
                 </td>
                 {dates.map((d) => {
                   const count = row.daily[d] ?? 0;
-                  const isToday = d === todayIso;
                   return (
                     <td
                       key={d}
-                      className={`px-1.5 py-2 text-center tabular-nums ${
-                        isToday ? "bg-navy-50/60" : ""
+                      className={`${CELL} text-center tabular-nums ${
+                        d === todayIso ? "bg-slate-50/80" : "bg-white"
                       }`}
-                      style={cellStyle(count, maxDaily)}
                       title={`${d}: ${count} PV`}
                     >
                       <span
@@ -198,18 +180,22 @@ export function PvTable({ data }: { data: PvTableData }) {
                     </td>
                   );
                 })}
-                <td className="px-2 py-2.5 text-right tabular-nums font-semibold text-slate-800">
+                <td
+                  className={`${CELL} px-2 text-right tabular-nums font-semibold text-slate-800`}
+                >
                   {row.periodTotal.toLocaleString()}
                 </td>
-                <td className="px-3 py-2.5 text-right tabular-nums text-slate-500">
+                <td
+                  className={`${CELL} px-2 text-right tabular-nums text-slate-500`}
+                >
                   {row.viewCount.toLocaleString()}
                 </td>
               </tr>
             ))}
           </tbody>
           <tfoot>
-            <tr className="border-t border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700">
-              <td className="sticky left-0 z-10 bg-slate-50 px-3 py-2.5">
+            <tr className="bg-slate-50 text-xs font-semibold text-slate-700">
+              <td className={`${CELL} sticky left-0 z-10 bg-slate-50 px-2`}>
                 合計
               </td>
               {dates.map((d) => {
@@ -220,16 +206,18 @@ export function PvTable({ data }: { data: PvTableData }) {
                 return (
                   <td
                     key={d}
-                    className="px-1.5 py-2 text-center tabular-nums"
+                    className={`${CELL} bg-slate-50 text-center tabular-nums`}
                   >
                     {sum > 0 ? sum.toLocaleString() : "·"}
                   </td>
                 );
               })}
-              <td className="px-2 py-2.5 text-right tabular-nums">
+              <td className={`${CELL} bg-slate-50 px-2 text-right tabular-nums`}>
                 {periodSum.toLocaleString()}
               </td>
-              <td className="px-3 py-2.5 text-right tabular-nums text-slate-500">
+              <td
+                className={`${CELL} bg-slate-50 px-2 text-right tabular-nums text-slate-500`}
+              >
                 {enriched
                   .reduce((s, r) => s + r.viewCount, 0)
                   .toLocaleString()}
@@ -240,8 +228,7 @@ export function PvTable({ data }: { data: PvTableData }) {
       </div>
 
       <p className="text-xs text-slate-400">
-        日付は JST。濃いセルほどその日のPVが多いです。公開記事管理の「累計
-        (昨日)」と同じ日次データです。
+        日付は JST。公開記事管理の「累計 (昨日)」と同じ日次データです。
       </p>
     </div>
   );
