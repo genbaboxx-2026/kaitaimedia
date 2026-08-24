@@ -10,6 +10,7 @@ import {
   ANSWER_SCALE_HINT,
   QUESTIONS,
 } from "@/lib/ninkuboxx/diagnosis";
+import { trackPromoClick } from "@/lib/promo/track-click";
 
 const NINKUBOXX_URL = "https://genbaboxx.co.jp/ninkuboxx";
 const TOTAL = QUESTIONS.length;
@@ -1356,7 +1357,10 @@ export function NinkuboxxSidebarBanner() {
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          trackPromoClick("ninkuboxx");
+          setOpen(true);
+        }}
         className="relative block w-full overflow-hidden text-left shadow-sm transition-opacity hover:opacity-95"
         aria-label="NiNKU BOXX の組織診断を開く"
       >

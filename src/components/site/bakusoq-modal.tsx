@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import Image from "next/image";
+import { trackPromoClick } from "@/lib/promo/track-click";
 
 /* ============================================================
    BAKUSOQ 紹介モーダル
@@ -893,7 +894,10 @@ export function BakusoqSidebarBanner() {
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          trackPromoClick("bakusoq");
+          setOpen(true);
+        }}
         className="relative block w-full overflow-hidden text-left shadow-sm transition-opacity hover:opacity-95"
         aria-label="BAKUSOQ の資料を見る"
       >

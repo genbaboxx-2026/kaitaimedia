@@ -12,10 +12,20 @@ export type PvArticleRow = {
   daily: Record<string, number>;
 };
 
+export type PromoProduct = "bakusoq" | "ninkuboxx";
+
+export type PromoClickRow = {
+  product: PromoProduct;
+  label: string;
+  daily: Record<string, number>;
+};
+
 export type PvTableData = {
   /** 新しい日付が右（今日まで） */
   dates: string[];
   rows: PvArticleRow[];
+  /** サイドバーPRバナークリック（テーブル未作成時は空） */
+  promoClicks: PromoClickRow[];
 };
 
 interface DbArticle {
@@ -31,6 +41,17 @@ interface DbDailyView {
   view_date: string;
   view_count: number | null;
 }
+
+interface DbPromoClick {
+  product: string;
+  click_date: string;
+  click_count: number | null;
+}
+
+const PROMO_LABELS: Record<PromoProduct, string> = {
+  bakusoq: "BAKUSOQ バナー",
+  ninkuboxx: "NiNKU BOXX バナー",
+};
 
 function tokyoTodayIso(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -60,6 +81,38 @@ function buildDateRange(days: number, today = tokyoTodayIso()): string[] {
   return out;
 }
 
+async function fetchPromoClickRows(from: string): Promise<PromoClickRow[]> {
+  const empty: PromoClickRow[] = (
+    Object.keys(PROMO_LABELS) as PromoProduct[]
+  ).map((product) => ({
+    product,
+    label: PROMO_LABELS[product],
+    daily: {},
+  }));
+
+  const rows = await restSelect<DbPromoClick>(
+    `promo_daily_clicks?select=product,click_date,click_count&click_date=gte.${from}&order=click_date.asc`,
+    0,
+  );
+  if (!rows) return empty;
+
+  const byProduct = new Map<PromoProduct, Record<string, number>>();
+  for (const r of rows) {
+    const product = r.product as PromoProduct;
+    if (!(product in PROMO_LABELS)) continue;
+    const date = String(r.click_date).slice(0, 10);
+    const map = byProduct.get(product) ?? {};
+    map[date] = r.click_count ?? 0;
+    byProduct.set(product, map);
+  }
+
+  return (Object.keys(PROMO_LABELS) as PromoProduct[]).map((product) => ({
+    product,
+    label: PROMO_LABELS[product],
+    daily: byProduct.get(product) ?? {},
+  }));
+}
+
 /**
  * 公開記事の日次PV表データ。
  * @param days 何日分さかのぼるか（既定 30、最大 90）
@@ -75,10 +128,13 @@ export async function fetchPvTable(days = 30): Promise<PvTableData | null> {
   );
   if (!articles) return null;
 
-  const dailyRows = await restSelect<DbDailyView>(
-    `article_daily_views?select=article_id,view_date,view_count&view_date=gte.${from}&order=view_date.asc`,
-    0,
-  );
+  const [dailyRows, promoClicks] = await Promise.all([
+    restSelect<DbDailyView>(
+      `article_daily_views?select=article_id,view_date,view_count&view_date=gte.${from}&order=view_date.asc`,
+      0,
+    ),
+    fetchPromoClickRows(from),
+  ]);
 
   const byArticle = new Map<string, Record<string, number>>();
   for (const r of dailyRows ?? []) {
@@ -97,7 +153,6 @@ export async function fetchPvTable(days = 30): Promise<PvTableData | null> {
     daily: byArticle.get(a.id) ?? {},
   }));
 
-  // 期間内PVが多い順（同点は累計）
   rows.sort((a, b) => {
     const pa = dates.reduce((s, d) => s + (a.daily[d] ?? 0), 0);
     const pb = dates.reduce((s, d) => s + (b.daily[d] ?? 0), 0);
@@ -105,5 +160,5 @@ export async function fetchPvTable(days = 30): Promise<PvTableData | null> {
     return b.viewCount - a.viewCount;
   });
 
-  return { dates, rows };
+  return { dates, rows, promoClicks };
 }

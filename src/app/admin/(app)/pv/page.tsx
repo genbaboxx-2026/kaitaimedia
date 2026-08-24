@@ -12,7 +12,7 @@ export default async function AdminPvPage() {
         PV表
       </h1>
       <p className="text-sm text-slate-500 md:mt-1">
-        公開記事ごとの日次PVです。期間を切り替えて推移を確認できます。
+        公開記事の日次PVと、BAKUSOQ / NiNKU BOXX バナークリックです。
       </p>
       <div className="mt-5">
         {data ? (
