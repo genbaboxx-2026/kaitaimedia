@@ -20,6 +20,10 @@ const TITLES: { match: (p: string) => boolean; title: string; back?: string }[] 
       title: "公開記事",
     },
     {
+      match: (p) => p.startsWith("/admin/pv"),
+      title: "PV表",
+    },
+    {
       match: (p) => p.startsWith("/admin/generation"),
       title: "生成条件",
     },

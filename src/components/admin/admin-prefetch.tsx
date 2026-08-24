@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 const ROUTES = [
   "/admin/articles",
   "/admin/published",
+  "/admin/pv",
   "/admin/sns-trends",
   "/admin/generation",
   "/admin/logs",
