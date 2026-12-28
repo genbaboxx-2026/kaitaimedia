@@ -1,5 +1,12 @@
 import "server-only";
-import { restSelect } from "@/lib/supabase/rest";
+import { restRpc, restSelect } from "@/lib/supabase/rest";
+import {
+  countUniqueVisitors,
+  fromDbStats,
+  type DbReaderStats,
+  type DbVisitorRow,
+  type ReaderStats,
+} from "@/lib/admin/pv-readers";
 
 export type PvPeriod = 7 | 14 | 30 | 90 | "all";
 
@@ -14,6 +21,10 @@ export type PvArticleRow = {
   daily: Record<string, number>;
   /** YYYY-MM-DD → その日のUU（計測開始前は0） */
   dailyUu: Record<string, number>;
+  /** 期間内にこの記事へ来たブラウザの数（重複なし） */
+  periodUu: number;
+  /** YYYY-MM-DD → その日の読まれた数 */
+  dailyReads: Record<string, number>;
 };
 
 export type PromoProduct = "bakusoq" | "ninkuboxx";
@@ -29,6 +40,12 @@ export type PromoClickRow = {
 export type PvTableData = {
   dates: string[];
   rows: PvArticleRow[];
+  /** YYYY-MM-DD → その日に来たブラウザの数（記事をまたいで重複なし） */
+  dailyUuTotal: Record<string, number>;
+  /** 期間内に来たブラウザの数（重複なし） */
+  periodUuTotal: number;
+  /** 読まれた数を集計できるか（計測用SQLの適用後に true） */
+  readsAvailable: boolean;
   promoClicks: PromoClickRow[];
   earliestDate: string;
   period: PvPeriod;
@@ -207,6 +224,24 @@ async function fetchPromoClickRows(
   }));
 }
 
+async function fetchReaderStats(
+  from: string,
+  to: string,
+  publishedIds: ReadonlySet<string>,
+): Promise<ReaderStats | null> {
+  const stats = await restRpc<DbReaderStats>("get_pv_reader_stats", {
+    p_from: from,
+    p_to: to,
+  });
+  if (stats) return fromDbStats(stats);
+
+  const visitors = await restSelect<DbVisitorRow>(
+    `article_daily_visitors?select=article_id,view_date,visitor_key&view_date=gte.${from}&view_date=lte.${to}&order=view_date.asc,article_id.asc,visitor_key.asc`,
+    0,
+  );
+  return visitors ? countUniqueVisitors(visitors, publishedIds) : null;
+}
+
 /**
  * 公開記事の日次PV/UU表。
  * 7/14/30/90 は DB 側で期間を絞る。all は計測開始日〜今日。
@@ -229,14 +264,15 @@ export async function fetchPvTable(
   );
   if (!articles) return null;
 
-  const [dailyRowsRaw, promoClicks] = await Promise.all([
+  const [dailyRowsRaw, promoClicks, readers] = await Promise.all([
     restSelect<DbDailyView>(
       `article_daily_views?select=article_id,view_date,view_count,unique_count&view_date=gte.${rangeFrom}&view_date=lte.${today}&order=view_date.asc,article_id.asc`,
       0,
     ),
     fetchPromoClickRows(rangeFrom),
+    fetchReaderStats(rangeFrom, today, new Set(articles.map((a) => a.id))),
   ]);
-  if (!promoClicks) return null;
+  if (!promoClicks || !readers) return null;
 
   const dailyRows =
     dailyRowsRaw ??
@@ -266,6 +302,8 @@ export async function fetchPvTable(
     viewCount: a.view_count ?? 0,
     daily: byArticlePv.get(a.id) ?? {},
     dailyUu: byArticleUu.get(a.id) ?? {},
+    periodUu: readers.articleUu[a.id] ?? 0,
+    dailyReads: readers.reads?.[a.id] ?? {},
   }));
 
   rows.sort((a, b) => {
@@ -275,5 +313,14 @@ export async function fetchPvTable(
     return b.viewCount - a.viewCount;
   });
 
-  return { dates, rows, promoClicks, earliestDate, period };
+  return {
+    dates,
+    rows,
+    dailyUuTotal: readers.dailyUu,
+    periodUuTotal: readers.periodUu,
+    readsAvailable: readers.reads !== null,
+    promoClicks,
+    earliestDate,
+    period,
+  };
 }

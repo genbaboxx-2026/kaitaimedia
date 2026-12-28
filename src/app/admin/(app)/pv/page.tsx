@@ -23,7 +23,7 @@ export default async function AdminPvPage({
         PV表
       </h1>
       <p className="text-sm text-slate-500 md:mt-1">
-        公開記事の日次PV / UU と、BAKUSOQ / NiNKU BOXX
+        公開記事の日次PV / UU / 読まれた数と、BAKUSOQ / NiNKU BOXX
         バナークリックです。期間は「全て」で過去分を表示できます。月次の成果は下の表です。
       </p>
       <div className="mt-5 space-y-8">

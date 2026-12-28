@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import type { PromoClickRow, PvPeriod, PvTableData } from "@/lib/admin/fetch-pv";
 
 type PeriodKey = PvPeriod;
-type Metric = "pv" | "uu" | "both";
+type Metric = "pv" | "uu" | "both" | "reads";
 
 const PERIODS: { key: PeriodKey; label: string }[] = [
   { key: 7, label: "7日" },
@@ -20,7 +20,13 @@ const METRICS: { key: Metric; label: string }[] = [
   { key: "pv", label: "PV" },
   { key: "uu", label: "UU" },
   { key: "both", label: "PV/UU" },
+  { key: "reads", label: "読まれた数" },
 ];
+
+/** 確認作業のアクセスが混ざっている日 */
+const DATE_NOTES: Record<string, string> = {
+  "2026-12-28": "12/28は確認作業を含む",
+};
 
 const CELL =
   "border border-slate-200 px-1.5 py-1 text-xs leading-tight";
@@ -36,7 +42,13 @@ function weekdayLabel(iso: string): string {
   return ["日", "月", "火", "水", "木", "金", "土"][wd] ?? "";
 }
 
-function formatCell(pv: number, uu: number, metric: Metric): string {
+function formatCell(
+  pv: number,
+  uu: number,
+  reads: number,
+  metric: Metric,
+): string {
+  if (metric === "reads") return reads > 0 ? reads.toLocaleString() : "·";
   if (metric === "pv") return pv > 0 ? pv.toLocaleString() : "·";
   if (metric === "uu") return uu > 0 ? uu.toLocaleString() : "·";
   if (pv <= 0 && uu <= 0) return "·";
@@ -70,9 +82,12 @@ function DateHeaders({
             className={`${CELL} min-w-[40px] text-center font-semibold ${
               isToday ? "bg-slate-100 text-slate-900" : "bg-slate-50"
             } ${isSun && !isToday ? "text-red-600" : ""}`}
-            title={d}
+            title={DATE_NOTES[d] ?? d}
           >
-            <div className="leading-none">{shortDateLabel(d)}</div>
+            <div className="leading-none">
+              {shortDateLabel(d)}
+              {DATE_NOTES[d] ? <span className="text-amber-700">※</span> : null}
+            </div>
             <div className="mt-0.5 text-[10px] font-normal opacity-80">
               {weekdayLabel(d)}
             </div>
@@ -100,8 +115,11 @@ export function PvTable({
   const enriched = useMemo(() => {
     return data.rows.map((row) => {
       const periodPv = dates.reduce((s, d) => s + (row.daily[d] ?? 0), 0);
-      const periodUu = dates.reduce((s, d) => s + (row.dailyUu[d] ?? 0), 0);
-      return { ...row, periodPv, periodUu };
+      const periodReads = dates.reduce(
+        (s, d) => s + (row.dailyReads[d] ?? 0),
+        0,
+      );
+      return { ...row, periodPv, periodReads };
     });
   }, [data.rows, dates]);
 
@@ -117,10 +135,14 @@ export function PvTable({
     () => enriched.reduce((s, r) => s + r.periodPv, 0),
     [enriched],
   );
-  const periodUuSum = useMemo(
-    () => enriched.reduce((s, r) => s + r.periodUu, 0),
+  const periodReadsSum = useMemo(
+    () => enriched.reduce((s, r) => s + r.periodReads, 0),
     [enriched],
   );
+  // 集計できないときに 0 と見せない
+  const readsText = (n: number) =>
+    data.readsAvailable ? n.toLocaleString() : "—";
+  const notes = dates.flatMap((d) => (DATE_NOTES[d] ? [DATE_NOTES[d]] : []));
 
   const todayIso = data.dates[data.dates.length - 1] ?? "";
   const todayPv = useMemo(
@@ -128,14 +150,7 @@ export function PvTable({
       enriched.reduce((s, r) => s + (todayIso ? (r.daily[todayIso] ?? 0) : 0), 0),
     [enriched, todayIso],
   );
-  const todayUu = useMemo(
-    () =>
-      enriched.reduce(
-        (s, r) => s + (todayIso ? (r.dailyUu[todayIso] ?? 0) : 0),
-        0,
-      ),
-    [enriched, todayIso],
-  );
+  const todayUu = data.dailyUuTotal[todayIso] ?? 0;
 
   const promoPeriodSum = useMemo(
     () => promoEnriched.reduce((s, r) => s + r.periodTotal, 0),
@@ -164,8 +179,15 @@ export function PvTable({
           <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
             <p className="text-[11px] text-slate-500">期間UU</p>
             <p className="font-semibold tabular-nums text-slate-900">
-              {periodUuSum.toLocaleString()}
+              {data.periodUuTotal.toLocaleString()}
               <span className="ml-1 text-xs font-normal text-slate-500">UU</span>
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <p className="text-[11px] text-slate-500">期間の読まれた数</p>
+            <p className="font-semibold tabular-nums text-slate-900">
+              {readsText(periodReadsSum)}
+              <span className="ml-1 text-xs font-normal text-slate-500">回</span>
             </p>
           </div>
           <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
@@ -240,12 +262,17 @@ export function PvTable({
 
       <section className="space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-sm font-bold text-slate-800">記事PV / UU</h2>
+          <h2 className="text-sm font-bold text-slate-800">記事PV / UU / 読まれた数</h2>
           <p className="text-xs text-slate-400">
             データ開始 {data.earliestDate} 〜 {todayIso}
             {period === "all" ? `（${dates.length}日分）` : null}
           </p>
         </div>
+        {notes.map((note) => (
+          <p key={note} className="text-xs font-medium text-amber-700">
+            ※ {note}
+          </p>
+        ))}
         <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white">
           <table className="min-w-full border-collapse text-left text-sm">
             <thead>
@@ -264,6 +291,11 @@ export function PvTable({
                       className={`${CELL} min-w-[52px] bg-slate-50 px-2 text-right font-semibold`}
                     >
                       期間UU
+                    </th>
+                    <th
+                      className={`${CELL} min-w-[64px] bg-slate-50 px-2 text-right font-semibold`}
+                    >
+                      読まれた数
                     </th>
                     <th
                       className={`${CELL} min-w-[48px] bg-slate-50 px-2 text-right font-semibold`}
@@ -291,14 +323,15 @@ export function PvTable({
                   {dates.map((d) => {
                     const pv = row.daily[d] ?? 0;
                     const uu = row.dailyUu[d] ?? 0;
-                    const text = formatCell(pv, uu, metric);
+                    const reads = row.dailyReads[d] ?? 0;
+                    const text = formatCell(pv, uu, reads, metric);
                     return (
                       <td
                         key={d}
                         className={`${CELL} text-center tabular-nums ${
                           d === todayIso ? "bg-slate-50/80" : "bg-white"
                         }`}
-                        title={`${d}: PV ${pv} / UU ${uu}`}
+                        title={`${d}: PV ${pv} / UU ${uu} / 読まれた数 ${readsText(reads)}`}
                       >
                         <span
                           className={
@@ -323,6 +356,11 @@ export function PvTable({
                     {row.periodUu.toLocaleString()}
                   </td>
                   <td
+                    className={`${CELL} px-2 text-right tabular-nums font-semibold text-slate-800`}
+                  >
+                    {readsText(row.periodReads)}
+                  </td>
+                  <td
                     className={`${CELL} px-2 text-right tabular-nums text-slate-500`}
                   >
                     {row.viewCount.toLocaleString()}
@@ -340,11 +378,12 @@ export function PvTable({
                     (s, r) => s + (r.daily[d] ?? 0),
                     0,
                   );
-                  const uu = enriched.reduce(
-                    (s, r) => s + (r.dailyUu[d] ?? 0),
+                  const uu = data.dailyUuTotal[d] ?? 0;
+                  const reads = enriched.reduce(
+                    (s, r) => s + (r.dailyReads[d] ?? 0),
                     0,
                   );
-                  const text = formatCell(pv, uu, metric);
+                  const text = formatCell(pv, uu, reads, metric);
                   return (
                     <td
                       key={d}
@@ -362,7 +401,12 @@ export function PvTable({
                 <td
                   className={`${CELL} bg-slate-50 px-2 text-right tabular-nums`}
                 >
-                  {periodUuSum.toLocaleString()}
+                  {data.periodUuTotal.toLocaleString()}
+                </td>
+                <td
+                  className={`${CELL} bg-slate-50 px-2 text-right tabular-nums`}
+                >
+                  {readsText(periodReadsSum)}
                 </td>
                 <td
                   className={`${CELL} bg-slate-50 px-2 text-right tabular-nums text-slate-500`}
@@ -386,7 +430,7 @@ export function PvTable({
 
       <p className="text-xs text-slate-400">
         日付は JST。UU
-        はブラウザ単位のユニーク（計測開始以降のみ。過去分の遡及は不可）。バナークリックはPRを開いた回数です（位置別SQL適用後はサイドバー・本文中・本文末）。
+        は来たブラウザの数で、合計と期間も重複なしで数えます（記事ごとの足し算とは一致しません）。読まれた数は、記事を10秒以上表示し、スクロールもした回数です（1ブラウザにつき1記事1日1回）。どちらも計測開始以降のみで、過去分は出せません。バナークリックはPRを開いた回数です（位置別SQL適用後はサイドバー・本文中・本文末）。
       </p>
     </div>
   );
