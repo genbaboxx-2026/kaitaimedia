@@ -6,6 +6,7 @@ import {
   type AdminStatus,
 } from "@/lib/admin-data";
 import type { ArticleType } from "@/lib/types";
+import { toTokyoDateIso } from "@/lib/format";
 
 interface DbArticle {
   id: string;
@@ -104,7 +105,7 @@ function toAdmin(r: DbArticle, viewCountYesterday = 0): AdminArticle {
     metaDescription: r.meta_description ?? "",
     tags: [],
     createdAt: r.created_at ?? "",
-    publishedAt: r.published_at ? r.published_at.slice(0, 10) : null,
+    publishedAt: r.published_at ? toTokyoDateIso(r.published_at) : null,
   };
 }
 

@@ -1,5 +1,9 @@
 name: ニュースRSS取得
 
+# 主系は Vercel Cron（/api/cron/fetch-news・毎時）。
+# こちらはバックアップ＋手動実行用。
+# 注意: リポジトリに約60日コミットがないと GitHub が schedule を無効化する。
+#
 # 必要な GitHub Secrets（Settings → Secrets and variables → Actions）:
 #   - NEXT_PUBLIC_SUPABASE_URL
 #   - SUPABASE_SERVICE_ROLE_KEY
@@ -10,7 +14,7 @@ name: ニュースRSS取得
 
 on:
   schedule:
-    # 30分ごと（UTC）。無料枠内・負荷のバランスを取った間隔。
+    # 30分ごと（UTC）。バックアップ。主系は Vercel 毎時。
     - cron: "*/30 * * * *"
   workflow_dispatch: {}
 

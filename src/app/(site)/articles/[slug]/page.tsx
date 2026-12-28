@@ -21,6 +21,7 @@ import { TableOfContents } from "@/components/site/table-of-contents";
 import { Breadcrumbs } from "@/components/site/breadcrumbs";
 import { CategoryBadge } from "@/components/site/badges";
 import { JsonLd } from "@/components/site/json-ld";
+import { SidebarPromoStack } from "@/components/site/sidebar-promo-banners";
 
 export const revalidate = 300; // ISR: 5分
 
@@ -202,12 +203,20 @@ export default async function ArticleDetailPage({
               {categoryName}
             </Link>
           </p>
+
+          {/* モバイル・タブレット：本文下にPR */}
+          <div className="mt-10 lg:hidden">
+            <SidebarPromoStack />
+          </div>
         </div>
 
         {/* サイドバー（PCでは追従） */}
         <aside className="space-y-6 lg:sticky lg:top-24 lg:self-start">
           <div className="hidden lg:block">
             <TableOfContents sections={article.sections} />
+          </div>
+          <div className="hidden lg:block">
+            <SidebarPromoStack />
           </div>
           {related.length > 0 && (
             <nav

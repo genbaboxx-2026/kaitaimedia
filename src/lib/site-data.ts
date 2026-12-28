@@ -20,6 +20,7 @@ import { restSelect } from "@/lib/supabase/rest";
 import { markdownToSections } from "@/lib/markdown-to-sections";
 import { dedupeNewsByStory } from "@/lib/news/title-key";
 import { excerptFrom } from "@/lib/excerpt";
+import { toTokyoDateIso } from "@/lib/format";
 
 // 公開サイトのデータ層。
 // Supabase（service_role, REST）から公開記事を取得し、未接続・空・失敗時はダミーへフォールバックする。
@@ -93,8 +94,8 @@ function mapArticle(r: ArticleRow): Article {
     seoTitle: r.seo_title?.trim() || undefined,
     metaDescription: r.meta_description?.trim() || undefined,
     imageUrl: r.eyecatch_url ?? undefined,
-    publishedAt: (r.published_at ?? "").slice(0, 10),
-    updatedAt: r.updated_at ? r.updated_at.slice(0, 10) : undefined,
+    publishedAt: r.published_at ? toTokyoDateIso(r.published_at) : "",
+    updatedAt: r.updated_at ? toTokyoDateIso(r.updated_at) : undefined,
     readingMinutes: estimateReadingMinutes(body),
     sections: markdownToSections(body),
     sourceUrls: r.source_urls ?? undefined,

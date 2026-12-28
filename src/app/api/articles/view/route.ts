@@ -1,9 +1,17 @@
 import { NextResponse } from "next/server";
 import { restRpc } from "@/lib/supabase/rest";
 
+const BOT_UA =
+  /bot|crawl|spider|slurp|facebookexternalhit|preview|headless|wget|curl|python-requests|scrapy|bytespider|gptbot|claudebot|anthropic|bingpreview/i;
+
 // 記事の閲覧数を +1 する。view_count 列/RPC が未適用でも安全に無視される。
 export async function POST(req: Request) {
   try {
+    const ua = req.headers.get("user-agent") ?? "";
+    if (!ua || BOT_UA.test(ua)) {
+      return NextResponse.json({ ok: true, skipped: "bot" });
+    }
+
     const body = (await req.json()) as {
       slug?: string;
       visitorKey?: string;
