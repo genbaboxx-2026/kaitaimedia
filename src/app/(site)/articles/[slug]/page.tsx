@@ -22,6 +22,7 @@ import { Breadcrumbs } from "@/components/site/breadcrumbs";
 import { CategoryBadge } from "@/components/site/badges";
 import { JsonLd } from "@/components/site/json-ld";
 import { SidebarPromoStack } from "@/components/site/sidebar-promo-banners";
+import { ArticleCategoryPromo } from "@/components/site/article-category-promo";
 
 export const revalidate = 300; // ISR: 5分
 
@@ -170,7 +171,15 @@ export default async function ArticleDetailPage({
             <TableOfContents sections={article.sections} />
           </div>
 
-          <ArticleBody sections={article.sections} />
+          <ArticleBody
+            sections={article.sections}
+            midPromo={
+              <ArticleCategoryPromo
+                categorySlug={article.categorySlug}
+                placement="body"
+              />
+            }
+          />
 
           {/* 型C：出典 */}
           {article.sourceUrls && article.sourceUrls.length > 0 && (
@@ -204,9 +213,12 @@ export default async function ArticleDetailPage({
             </Link>
           </p>
 
-          {/* モバイル・タブレット：本文下にPR */}
+          {/* モバイル・タブレット：本文末にPR */}
           <div className="mt-10 lg:hidden">
-            <SidebarPromoStack />
+            <ArticleCategoryPromo
+              categorySlug={article.categorySlug}
+              placement="footer"
+            />
           </div>
         </div>
 

@@ -88,16 +88,33 @@ function Block({ block }: { block: ContentBlock }) {
   }
 }
 
-export function ArticleBody({ sections }: { sections: ArticleSection[] }) {
+/** 本文中PRを置くH2の位置。セクション境界なのでリスト・表の途中には入らない。 */
+export function midPromoSectionIndex(sectionCount: number): number {
+  if (sectionCount <= 0) return -1;
+  if (sectionCount === 1) return 0;
+  return Math.max(1, Math.floor(sectionCount / 2));
+}
+
+export function ArticleBody({
+  sections,
+  midPromo,
+}: {
+  sections: ArticleSection[];
+  midPromo?: ReactNode;
+}) {
+  const insertBefore = midPromo ? midPromoSectionIndex(sections.length) : -1;
   return (
     <div className="article-body">
-      {sections.map((section) => (
-        <section key={section.id}>
-          <h2 id={section.id}>{section.heading}</h2>
-          {section.blocks.map((block, i) => (
-            <Block key={i} block={block} />
-          ))}
-        </section>
+      {sections.map((section, index) => (
+        <div key={section.id}>
+          {index === insertBefore ? midPromo : null}
+          <section>
+            <h2 id={section.id}>{section.heading}</h2>
+            {section.blocks.map((block, i) => (
+              <Block key={i} block={block} />
+            ))}
+          </section>
+        </div>
       ))}
     </div>
   );

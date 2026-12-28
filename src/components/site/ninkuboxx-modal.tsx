@@ -11,6 +11,8 @@ import {
   QUESTIONS,
 } from "@/lib/ninkuboxx/diagnosis";
 import { trackPromoClick } from "@/lib/promo/track-click";
+import type { PromoPlacement } from "@/lib/promo/placement";
+import { PromoModalPortal } from "@/components/site/promo-modal-portal";
 
 const NINKUBOXX_URL = "https://genbaboxx.co.jp/ninkuboxx";
 const TOTAL = QUESTIONS.length;
@@ -1071,8 +1073,9 @@ function Modal({ onClose }: { onClose: () => void }) {
   };
 
   return (
+    <PromoModalPortal>
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/55 p-0 sm:p-3"
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/55 p-0 sm:p-3"
       role="dialog"
       aria-modal="true"
       aria-label="NiNKU BOXX 組織診断"
@@ -1347,18 +1350,26 @@ function Modal({ onClose }: { onClose: () => void }) {
         ) : null}
       </div>
     </div>
+    </PromoModalPortal>
   );
 }
 
-export function NinkuboxxSidebarBanner() {
+export function NinkuboxxSidebarBanner({
+  placement = "sidebar",
+}: {
+  placement?: PromoPlacement;
+}) {
   const [open, setOpen] = useState(false);
+  const trackedRef = useRef(false);
 
   return (
     <>
       <button
         type="button"
         onClick={() => {
-          trackPromoClick("ninkuboxx");
+          if (open || trackedRef.current) return;
+          trackedRef.current = true;
+          trackPromoClick("ninkuboxx", placement);
           setOpen(true);
         }}
         className="relative block w-full overflow-hidden text-left shadow-sm transition-opacity hover:opacity-95"
@@ -1377,7 +1388,14 @@ export function NinkuboxxSidebarBanner() {
         />
       </button>
 
-      {open && <Modal onClose={() => setOpen(false)} />}
+      {open && (
+        <Modal
+          onClose={() => {
+            trackedRef.current = false;
+            setOpen(false);
+          }}
+        />
+      )}
     </>
   );
 }

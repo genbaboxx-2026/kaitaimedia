@@ -4,6 +4,7 @@ import { fetchAdminArticle } from "@/lib/admin/fetch-articles";
 import { getCategoryName } from "@/lib/dummy-data";
 import { markdownToSections } from "@/lib/markdown-to-sections";
 import { ArticleBody } from "@/components/site/article-body";
+import { ArticleCategoryPromo } from "@/components/site/article-category-promo";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { formatJaDateTime } from "@/lib/format";
 
@@ -57,7 +58,15 @@ export default async function AdminArticlePreviewPage({
         </p>
 
         <div className="mt-6">
-          <ArticleBody sections={sections} />
+          <ArticleBody
+            sections={sections}
+            midPromo={
+              <ArticleCategoryPromo
+                categorySlug={article.categorySlug}
+                placement="body"
+              />
+            }
+          />
         </div>
       </article>
     </div>
