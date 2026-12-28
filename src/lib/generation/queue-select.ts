@@ -35,6 +35,18 @@ export function shouldAdvanceGoalCursor(input: {
   return Boolean(input.qualityPassed || input.skipToNextGoal);
 }
 
+/**
+ * 業界の回で使える発表がなかったとき、次の型へ進めるか。
+ * 材料なし、または最大3件が重複・対象外なら進める。
+ */
+export function industrySkipToNextGoal(input: {
+  tried: number;
+  accepted: boolean;
+}): boolean {
+  if (input.accepted) return false;
+  return true;
+}
+
 export function pickNextQueuedCandidate<T extends QueueCandidate>(
   rows: T[],
   goal: ArticleGoal,

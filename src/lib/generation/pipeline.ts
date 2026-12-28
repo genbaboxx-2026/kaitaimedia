@@ -47,6 +47,7 @@ import {
 import {
   blockedThemeReason,
   duplicateThemeReason,
+  industrySkipToNextGoal,
   queuedThemesForGoal,
   shouldAdvanceGoalCursor,
 } from "@/lib/generation/queue-select";
@@ -584,7 +585,12 @@ export async function runGenerationPipeline(opts?: {
             if (industryTried === 0) {
               return abortRun(
                 "業界記事に使える国土交通省の発表がありません。次の型へ進みます。",
-                { skipToNextGoal: true },
+                {
+                  skipToNextGoal: industrySkipToNextGoal({
+                    tried: 0,
+                    accepted: false,
+                  }),
+                },
               );
             }
             break;
@@ -619,7 +625,13 @@ export async function runGenerationPipeline(opts?: {
         }
         if (!theme) {
           return abortRun(
-            "業界記事の発表を最大3件試しましたが、重複または対象外のため生成しませんでした",
+            "業界記事の発表を最大3件試しましたが、重複または対象外のため生成しませんでした。次の型へ進みます。",
+            {
+              skipToNextGoal: industrySkipToNextGoal({
+                tried: industryTried,
+                accepted: false,
+              }),
+            },
           );
         }
       }

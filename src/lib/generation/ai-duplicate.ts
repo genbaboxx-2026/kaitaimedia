@@ -142,6 +142,7 @@ export async function judgeSubjectDuplicates(input: {
       title: candidates[0].title,
       keyword: candidates[0].keyword,
       existing: input.existing,
+      prompt: input.prompt,
       model: input.model,
     });
     return {

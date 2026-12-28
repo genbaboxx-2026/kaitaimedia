@@ -1,6 +1,7 @@
 import { CONFIRMED_THEMES } from "../src/lib/generation/confirmed-themes";
 import {
   blockedThemeReason,
+  industrySkipToNextGoal,
   pickNextQueuedCandidate,
   queuedThemesForGoal,
   shouldAdvanceGoalCursor,
@@ -46,6 +47,17 @@ assert(
 assert(
   "業界材料なしなら次の型へ",
   shouldAdvanceGoalCursor({ skipToNextGoal: true }) === true,
+);
+assert(
+  "業界の発表が3件とも重複または対象外なら次の型へ",
+  industrySkipToNextGoal({ tried: 3, accepted: false }) === true &&
+    shouldAdvanceGoalCursor({
+      skipToNextGoal: industrySkipToNextGoal({ tried: 3, accepted: false }),
+    }) === true,
+);
+assert(
+  "業界で使える発表があれば次の型へ進める印は付けない",
+  industrySkipToNextGoal({ tried: 1, accepted: true }) === false,
 );
 assert(
   "生成しただけでは進まない",
