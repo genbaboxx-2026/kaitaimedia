@@ -84,7 +84,13 @@ function DateHeaders({
   );
 }
 
-export function PvTable({ data }: { data: PvTableData }) {
+export function PvTable({
+  data,
+  month,
+}: {
+  data: PvTableData;
+  month: string;
+}) {
   const router = useRouter();
   const period = data.period;
   const [metric, setMetric] = useState<Metric>("both");
@@ -216,7 +222,9 @@ export function PvTable({ data }: { data: PvTableData }) {
               <button
                 key={String(p.key)}
                 type="button"
-                onClick={() => router.push(`/admin/pv?days=${p.key}`)}
+                onClick={() =>
+                  router.push(`/admin/pv?days=${p.key}&month=${month}`)
+                }
                 className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                   period === p.key
                     ? "bg-navy-800 text-white"

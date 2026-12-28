@@ -5,16 +5,19 @@ import {
   type PromoPlacement,
 } from "@/lib/promo/placement";
 import type { ArticleGoal } from "@/lib/article-goal";
+import { PROMO_TOP_SLUG } from "@/lib/promo/utm";
 
 /** 型があれば型でPRを決める。未保存はカテゴリー基準。 */
 export function ArticleCategoryPromo({
   categorySlug,
   articleGoal,
   placement,
+  slug = PROMO_TOP_SLUG,
 }: {
   categorySlug: string;
   articleGoal?: ArticleGoal | null;
   placement: PromoPlacement;
+  slug?: string;
 }) {
   const plan = promoPlanForArticle({ articleGoal, categorySlug });
   if (placement === "body" && !plan.showBody) return null;
@@ -30,9 +33,9 @@ export function ArticleCategoryPromo({
   return (
     <div className={wrapClass}>
       {product === "ninkuboxx" ? (
-        <NinkuboxxSidebarBanner placement={placement} />
+        <NinkuboxxSidebarBanner placement={placement} slug={slug} />
       ) : (
-        <BakusoqSidebarBanner placement={placement} />
+        <BakusoqSidebarBanner placement={placement} slug={slug} />
       )}
     </div>
   );

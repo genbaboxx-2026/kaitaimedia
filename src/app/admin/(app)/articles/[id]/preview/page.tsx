@@ -65,6 +65,7 @@ export default async function AdminArticlePreviewPage({
                 categorySlug={article.categorySlug}
                 articleGoal={article.articleGoal}
                 placement="body"
+                slug={article.slug}
               />
             }
           />

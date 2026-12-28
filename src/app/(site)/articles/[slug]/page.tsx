@@ -178,6 +178,7 @@ export default async function ArticleDetailPage({
                 categorySlug={article.categorySlug}
                 articleGoal={article.articleGoal}
                 placement="body"
+                slug={article.slug}
               />
             }
           />
@@ -220,6 +221,7 @@ export default async function ArticleDetailPage({
               categorySlug={article.categorySlug}
               articleGoal={article.articleGoal}
               placement="footer"
+              slug={article.slug}
             />
           </div>
         </div>
@@ -230,7 +232,7 @@ export default async function ArticleDetailPage({
             <TableOfContents sections={article.sections} />
           </div>
           <div className="hidden lg:block">
-            <SidebarPromoStack />
+            <SidebarPromoStack slug={article.slug} />
           </div>
           {related.length > 0 && (
             <nav
