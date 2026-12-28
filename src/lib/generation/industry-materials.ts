@@ -2,7 +2,10 @@ import { restSelect } from "@/lib/supabase/rest";
 import { isPublishableMlitNews } from "@/lib/news/publish";
 import { toTokyoDateIso } from "@/lib/format";
 import { isBlockedTheme } from "@/lib/generation/theme-policy";
-import { fetchAnnouncementBody } from "@/lib/generation/industry-page";
+import {
+  fetchAnnouncementBody,
+  isAllowedMlitUrl,
+} from "@/lib/generation/industry-page";
 
 export interface IndustryMaterial {
   id: string;
@@ -37,6 +40,7 @@ function usable(row: NewsRow): Omit<IndustryMaterial, "body"> | null {
     ? toTokyoDateIso(row.published_at)
     : "";
   if (!url || !sourceName || !publishedAt) return null;
+  if (!isAllowedMlitUrl(url)) return null;
   return {
     id: row.id,
     title: row.title,
@@ -52,8 +56,11 @@ async function usedSourceUrls(): Promise<Set<string>> {
     "articles?select=source_urls&order=created_at.desc,id.asc",
     0,
   );
+  if (!rows) {
+    throw new Error("使用済みの業界記事URLを取得できませんでした");
+  }
   const used = new Set<string>();
-  for (const r of rows ?? []) {
+  for (const r of rows) {
     for (const u of r.source_urls ?? []) {
       if (u) used.add(u);
     }
@@ -62,17 +69,21 @@ async function usedSourceUrls(): Promise<Set<string>> {
 }
 
 /** 未使用の国土交通省発表。本文が取れたものだけ使う */
-export async function pickIndustryMaterial(): Promise<IndustryMaterial | null> {
+export async function pickIndustryMaterial(
+  skipUrls: Set<string> = new Set(),
+): Promise<IndustryMaterial | null> {
   const rows = await restSelect<NewsRow>(
     "news_items?select=id,title,url,source_id,source_name,published_at,summary&is_visible=eq.true&source_id=eq.mlit&order=published_at.desc.nullslast,fetched_at.desc&limit=40",
     0,
   );
-  if (!rows) return null;
+  if (!rows) {
+    throw new Error("業界記事の発表一覧を取得できませんでした");
+  }
   const used = await usedSourceUrls();
   for (const row of rows) {
     const item = usable(row);
     if (!item) continue;
-    if (used.has(item.url)) continue;
+    if (used.has(item.url) || skipUrls.has(item.url)) continue;
     const body = await fetchAnnouncementBody(item.url);
     if (!body) {
       console.warn(`[industry] 発表本文を取得できないため使わない: ${item.url}`);

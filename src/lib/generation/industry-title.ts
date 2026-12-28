@@ -9,7 +9,12 @@ interface TitleJson {
 export async function generateIndustryTitle(input: {
   announcementTitle: string;
   body: string;
-}): Promise<string> {
+}): Promise<{
+  title: string;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}> {
   const template = await getActivePrompt("industry_title");
   const settings = await loadSettings();
   const prompt = interpolate(template, {
@@ -28,5 +33,10 @@ export async function generateIndustryTitle(input: {
   if (title === input.announcementTitle.trim()) {
     throw new Error("業界記事の題名が発表の見出しと同じです");
   }
-  return title;
+  return {
+    title,
+    inputTokens: res.inputTokens,
+    outputTokens: res.outputTokens,
+    costUsd: res.costUsd,
+  };
 }

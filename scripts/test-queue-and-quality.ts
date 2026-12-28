@@ -9,7 +9,10 @@ import { findAiWorkTextHits } from "../src/lib/quality/layer1";
 import {
   appendIndustrySource,
   formatIndustrySourceLine,
+  isAllowedMlitUrl,
+  stripTrailingIndustrySource,
 } from "../src/lib/generation/industry-page";
+import { detectNumbers } from "../src/lib/number-detection";
 import { isBlockedTheme } from "../src/lib/generation/theme-policy";
 
 let failed = 0;
@@ -103,6 +106,35 @@ const withSource = appendIndustrySource("本文です。", source);
 assert("出典は末尾に付く", withSource.trim().endsWith(source));
 
 assert("確定8テーマがある", CONFIRMED_THEMES.length === 8);
+
+assert(
+  "国交省のwwwは本文取得を許可",
+  isAllowedMlitUrl("https://www.mlit.go.jp/report/press/example.html") === true,
+);
+assert(
+  "国交省のapexは本文取得を許可",
+  isAllowedMlitUrl("https://mlit.go.jp/report/press/example.html") === true,
+);
+assert(
+  "国交省以外は本文取得しない",
+  isAllowedMlitUrl("https://example.com/mlit.go.jp") === false,
+);
+assert(
+  "似たホストは本文取得しない",
+  isAllowedMlitUrl("https://www.mlit.go.jp.example.com/x") === false,
+);
+
+const sourceBody = appendIndustrySource("本文です。作業の手順を書く。", source);
+const stripped = stripTrailingIndustrySource(sourceBody);
+assert("出典行を外すと本文だけ残る", stripped === "本文です。作業の手順を書く。", stripped);
+assert(
+  "出典行のURLは数値チェック対象外にできる",
+  detectNumbers(stripped).length === 0,
+);
+assert(
+  "出典行を残すとURLが含まれる",
+  sourceBody.includes("https://www.mlit.go.jp/example"),
+);
 
 if (failed > 0) {
   console.error(`FAILED ${failed}`);

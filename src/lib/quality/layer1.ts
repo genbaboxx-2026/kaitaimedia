@@ -1,4 +1,5 @@
 import { detectNumbers } from "@/lib/number-detection";
+import { stripTrailingIndustrySource } from "@/lib/generation/industry-page";
 import type { CheckResult, QualityInput, QualityThresholds } from "@/lib/quality/types";
 
 function charCount(body: string): number {
@@ -46,10 +47,14 @@ export async function runLayer1(
 ): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
   const on = (key: string) => thr.enabled[key] !== false;
+  const bodyForNumericChecks =
+    input.articleGoal === "industry"
+      ? stripTrailingIndustrySource(input.body)
+      : input.body;
 
   // 数値表現の混入（最優先）
   if (on("number_detection")) {
-    const hits = detectNumbers(input.body).filter(
+    const hits = detectNumbers(bodyForNumericChecks).filter(
       (h) => !thr.numberExclusions.some((ex) => h.matched.includes(ex)),
     );
     results.push({
@@ -65,7 +70,7 @@ export async function runLayer1(
 
   // 文字数
   if (on("char_count")) {
-    const n = charCount(input.body);
+    const n = charCount(bodyForNumericChecks);
     const passed = n >= thr.minChar && n <= thr.maxChar;
     results.push({
       layer: 1,
@@ -144,7 +149,7 @@ export async function runLayer1(
 
   // リンク死活
   if (on("link_alive")) {
-    const urls = extractUrls(input.body).slice(0, 10);
+    const urls = extractUrls(bodyForNumericChecks).slice(0, 10);
     if (urls.length === 0) {
       results.push({ layer: 1, checkItem: "リンク死活", passed: true, detail: "リンクなし" });
     } else {
@@ -162,7 +167,7 @@ export async function runLayer1(
   // 出典URL（型Cのみ）
   if (on("source_url") && input.articleType === "C") {
     const hasSource =
-      input.sourceUrls.length > 0 || extractUrls(input.body).length > 0;
+      input.sourceUrls.length > 0 || extractUrls(bodyForNumericChecks).length > 0;
     results.push({
       layer: 1,
       checkItem: "出典URL",

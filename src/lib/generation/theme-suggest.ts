@@ -108,7 +108,13 @@ export async function suggestThemes(
   count: number,
   instruction = "",
   goal?: ArticleGoal,
-): Promise<{ themes: ThemeSuggestion[]; source: "ai" }> {
+): Promise<{
+  themes: ThemeSuggestion[];
+  source: "ai";
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}> {
   const c = Math.min(Math.max(count, 1), 30);
   if (!process.env.ANTHROPIC_API_KEY) {
     throw new Error("ANTHROPIC_API_KEY が未設定のためテーマを提案できません");
@@ -124,9 +130,12 @@ export async function suggestThemes(
     restSelect<{ title: string }>("articles?select=title&order=id.asc", 0),
     restSelect<{ title: string }>("themes?select=title&order=id.asc", 0),
   ]);
+  if (articleRows === null || themeRows === null) {
+    throw new Error("既存記事の一覧を取得できませんでした");
+  }
   const existing = [
-    ...(articleRows ?? []).map((r) => r.title),
-    ...(themeRows ?? []).map((r) => r.title),
+    ...articleRows.map((r) => r.title),
+    ...themeRows.map((r) => r.title),
   ].filter(Boolean);
   const existingBlock =
     existing.length > 0
@@ -159,11 +168,12 @@ export async function suggestThemes(
     (instruction ? `追加の方針：${instruction}\n` : "") +
     `出力はJSON配列のみ。`;
 
-  const { data } = await callJson<ThemeSuggestion[]>({
+  const suggested = await callJson<ThemeSuggestion[]>({
     prompt,
     model: suggestModel,
     maxTokens: 2500,
   });
+  const data = suggested.data;
   if (!Array.isArray(data) || data.length === 0) {
     throw new Error("テーマ提案のAI応答が空でした");
   }
@@ -171,5 +181,11 @@ export async function suggestThemes(
   if (themes.length === 0) {
     throw new Error("方針に合うテーマを提案できませんでした");
   }
-  return { themes, source: "ai" };
+  return {
+    themes,
+    source: "ai",
+    inputTokens: suggested.inputTokens,
+    outputTokens: suggested.outputTokens,
+    costUsd: suggested.costUsd,
+  };
 }

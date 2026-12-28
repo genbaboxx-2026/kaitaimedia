@@ -14,12 +14,15 @@ export async function loadExistingArticleRefs(
       0,
     ),
   ]);
+  if (articles === null || themes === null) {
+    throw new Error("既存記事の一覧を取得できませんでした");
+  }
   const refs: DuplicateArticleRef[] = [
-    ...(articles ?? []).map((r) => ({
+    ...articles.map((r) => ({
       title: r.title,
       keyword: (r.tags ?? []).filter(Boolean).join(" "),
     })),
-    ...(themes ?? [])
+    ...themes
       .filter((r) => !excludeThemeId || r.id !== excludeThemeId)
       .map((r) => ({
         title: r.title,

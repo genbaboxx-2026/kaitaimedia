@@ -11,6 +11,7 @@ export type PromptStep =
   | "sns_trends"
   | "ninkuboxx_diag"
   | "duplicate_check"
+  | "duplicate_check_batch"
   | "industry_title";
 
 interface PromptRow {

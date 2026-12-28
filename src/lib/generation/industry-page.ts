@@ -71,10 +71,29 @@ function extractMainHtml(html: string): string {
   );
 }
 
+export function isAllowedMlitUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "www.mlit.go.jp" || host === "mlit.go.jp";
+  } catch {
+    return false;
+  }
+}
+
+const INDUSTRY_SOURCE_LINE_RE =
+  /\n*出典：国土交通省ウェブサイト（[^\n]+）をもとに解体ナレッジ編集部が作成\s*$/;
+
+/** 末尾の出典行を外した本文。数値・文字数・URLチェック用 */
+export function stripTrailingIndustrySource(body: string): string {
+  return body.replace(INDUSTRY_SOURCE_LINE_RE, "").trimEnd();
+}
+
 /** 国土交通省の発表ページ本文。取得失敗・本文不足なら null */
 export async function fetchAnnouncementBody(url: string): Promise<string | null> {
   const target = url.trim();
-  if (!/^https?:\/\//i.test(target)) return null;
+  if (!isAllowedMlitUrl(target)) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
@@ -87,6 +106,7 @@ export async function fetchAnnouncementBody(url: string): Promise<string | null>
       redirect: "follow",
     });
     if (!res.ok) return null;
+    if (res.url && !isAllowedMlitUrl(res.url)) return null;
     const bytes = await res.arrayBuffer();
     const html = decodeHtml(bytes, res.headers.get("content-type"));
     const text = htmlToPlainText(extractMainHtml(html));

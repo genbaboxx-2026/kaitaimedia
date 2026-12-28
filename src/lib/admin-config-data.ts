@@ -95,6 +95,7 @@ export type PromptStep =
   | "sns_trends"
   | "ninkuboxx_diag"
   | "duplicate_check"
+  | "duplicate_check_batch"
   | "industry_title";
 
 export const PROMPT_STEP_LABEL: Record<PromptStep, string> = {
@@ -107,6 +108,7 @@ export const PROMPT_STEP_LABEL: Record<PromptStep, string> = {
   sns_trends: "SNSトレンド取得",
   ninkuboxx_diag: "NiNKU BOXX組織診断",
   duplicate_check: "重複判定",
+  duplicate_check_batch: "重複判定（複数）",
   industry_title: "業界記事の題名",
 };
 
@@ -246,10 +248,24 @@ export const PROMPTS: PromptStepData[] = [
     versions: [
       {
         version: 1,
-        note: "対象・作業・目的の重複判定",
+        note: "読者の知りたいこととできることが同じかの重複判定",
         createdAt: "2026-12-28",
         content:
-          "新しいテーマの題名とキーワードを既存記事と比べ、対象・作業・目的が同じなら duplicate true。JSONのみ。題名: {{title}} キーワード: {{keyword}} 既存: {{existing}}",
+          "あなたは解体業界メディアの編集者です。新しいテーマが既存記事と重複するかを判定し、JSONだけを返してください。\n重複とは、読者が知りたいことと、記事を読んでできるようになることが、既存記事とほぼ同じ場合です。\n- 言い換え、語順の違い、似た言葉への置き換えだけなら重複\n- 対象が同じでも、扱う作業または解決したい困りごとが違えば重複ではない\n- 分野が近いだけでは重複にしない\n題名: {{title}} キーワード: {{keyword}} 既存: {{existing}}",
+      },
+    ],
+  },
+  {
+    step: "duplicate_check_batch",
+    variables: ["{{candidates}}", "{{existing}}"],
+    activeVersion: 1,
+    versions: [
+      {
+        version: 1,
+        note: "複数テーマをまとめて重複判定",
+        createdAt: "2026-12-28",
+        content:
+          "あなたは解体業界メディアの編集者です。新しいテーマが既存記事と重複するかを判定し、JSONだけを返してください。\n重複とは、読者が知りたいことと、記事を読んでできるようになることが、既存記事とほぼ同じ場合です。\n- 言い換え、語順の違い、似た言葉への置き換えだけなら重複\n- 対象が同じでも、扱う作業または解決したい困りごとが違えば重複ではない\n- 分野が近いだけでは重複にしない\n新しいテーマ: {{candidates}} 既存: {{existing}}",
       },
     ],
   },
