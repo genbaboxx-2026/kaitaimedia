@@ -98,16 +98,28 @@ const ARTICLE_SELECT_BASE =
   "slug,title,article_type,excerpt,body,seo_title,meta_description,eyecatch_url,published_at,updated_at,source_urls,tags,related_article_ids,category:categories(slug)";
 const ARTICLE_SELECT = `${ARTICLE_SELECT_BASE},article_goal`;
 
+let articleGoalColumn: boolean | null = null;
+
 async function selectArticleRows(
   queryWithSelect: (select: string) => string,
   revalidate: number,
 ): Promise<ArticleRow[] | null> {
-  const withGoal = await restSelect<ArticleRow>(
-    queryWithSelect(ARTICLE_SELECT),
+  if (articleGoalColumn !== false) {
+    const withGoal = await restSelect<ArticleRow>(
+      queryWithSelect(ARTICLE_SELECT),
+      revalidate,
+    );
+    if (withGoal) {
+      articleGoalColumn = true;
+      return withGoal;
+    }
+  }
+  const base = await restSelect<ArticleRow>(
+    queryWithSelect(ARTICLE_SELECT_BASE),
     revalidate,
   );
-  if (withGoal) return withGoal;
-  return restSelect<ArticleRow>(queryWithSelect(ARTICLE_SELECT_BASE), revalidate);
+  if (base) articleGoalColumn = false;
+  return base;
 }
 
 function estimateReadingMinutes(body: string): number {

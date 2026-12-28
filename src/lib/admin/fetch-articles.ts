@@ -81,12 +81,21 @@ const LIST_SELECT = `${LIST_SELECT_BASE},article_goal`;
 const DETAIL_SELECT = `${LIST_SELECT},body`;
 const DETAIL_SELECT_BASE = `${LIST_SELECT_BASE},body`;
 
+let articleGoalColumn: boolean | null = null;
+
 async function selectAdminArticles(
   queryWithSelect: (select: string) => string,
 ): Promise<DbArticle[] | null> {
-  const withGoal = await restSelect<DbArticle>(queryWithSelect(LIST_SELECT), 0);
-  if (withGoal) return withGoal;
-  return restSelect<DbArticle>(queryWithSelect(LIST_SELECT_BASE), 0);
+  if (articleGoalColumn !== false) {
+    const withGoal = await restSelect<DbArticle>(queryWithSelect(LIST_SELECT), 0);
+    if (withGoal) {
+      articleGoalColumn = true;
+      return withGoal;
+    }
+  }
+  const base = await restSelect<DbArticle>(queryWithSelect(LIST_SELECT_BASE), 0);
+  if (base) articleGoalColumn = false;
+  return base;
 }
 
 function toAdmin(r: DbArticle, viewCountYesterday = 0): AdminArticle {
@@ -145,16 +154,21 @@ export async function fetchAdminArticles(
 
 // 単一記事をIDで取得（編集画面用）。
 export async function fetchAdminArticle(id: string): Promise<AdminArticle | null> {
-  const withGoal = await restSelect<DbArticle>(
-    `articles?select=${DETAIL_SELECT}&id=eq.${encodeURIComponent(id)}&limit=1`,
-    0,
-  );
-  const rows =
-    withGoal ??
-    (await restSelect<DbArticle>(
+  let rows: DbArticle[] | null = null;
+  if (articleGoalColumn !== false) {
+    rows = await restSelect<DbArticle>(
+      `articles?select=${DETAIL_SELECT}&id=eq.${encodeURIComponent(id)}&limit=1`,
+      0,
+    );
+    if (rows) articleGoalColumn = true;
+  }
+  if (!rows) {
+    rows = await restSelect<DbArticle>(
       `articles?select=${DETAIL_SELECT_BASE}&id=eq.${encodeURIComponent(id)}&limit=1`,
       0,
-    ));
+    );
+    if (rows) articleGoalColumn = false;
+  }
   if (!rows || rows.length === 0) return null;
   const yesterdayMap = await fetchYesterdayViewCounts([rows[0].id]);
   return toAdmin(rows[0], yesterdayMap.get(rows[0].id) ?? 0);

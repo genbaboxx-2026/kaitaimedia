@@ -9,9 +9,9 @@ function renderInline(text: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   let last = 0;
   let key = 0;
-  INLINE.lastIndex = 0;
+  const inline = new RegExp(INLINE.source, "g");
   let m: RegExpExecArray | null;
-  while ((m = INLINE.exec(text)) !== null) {
+  while ((m = inline.exec(text)) !== null) {
     if (m.index > last) nodes.push(text.slice(last, m.index));
     const tok = m[0];
     if (tok.startsWith("**")) {
