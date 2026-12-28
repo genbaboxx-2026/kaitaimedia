@@ -8,15 +8,12 @@ import {
   restSelect,
   restUpsert,
 } from "@/lib/supabase/rest";
+import { requirePublicCategoryId } from "@/lib/supabase/categories";
 
 export type ActionResult = { ok: boolean; error?: string };
 
-async function categoryIdBySlug(slug: string): Promise<string | null> {
-  const rows = await restSelect<{ id: string }>(
-    `categories?select=id&slug=eq.${slug}&limit=1`,
-    0,
-  );
-  return rows && rows.length > 0 ? rows[0].id : null;
+async function categoryIdBySlug(slug: string): Promise<string> {
+  return requirePublicCategoryId(slug);
 }
 
 // ---------------- テーマ ----------------

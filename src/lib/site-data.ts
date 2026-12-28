@@ -127,6 +127,25 @@ function estimateReadingMinutes(body: string): number {
   return Math.max(1, Math.round(chars / 600));
 }
 
+/** DBの日時をマイクロ秒単位の数値にする（Dateはミリ秒まで） */
+function toEpochMicros(iso: string): number {
+  const fraction = /\.(\d+)/.exec(iso)?.[1] ?? "";
+  const micros = Number(fraction.padEnd(6, "0").slice(3, 6));
+  return Date.parse(iso) * 1000 + micros;
+}
+
+/** 公開より後に内容が更新されたときだけ更新日を返す */
+export function articleUpdatedAt(
+  updatedAt: string | null,
+  publishedAt: string | null,
+): string | undefined {
+  if (!updatedAt) return undefined;
+  if (publishedAt && toEpochMicros(updatedAt) <= toEpochMicros(publishedAt)) {
+    return undefined;
+  }
+  return toTokyoDateIso(updatedAt);
+}
+
 function mapArticle(r: ArticleRow): Article {
   const body = r.body ?? "";
   return {
@@ -141,7 +160,7 @@ function mapArticle(r: ArticleRow): Article {
     metaDescription: r.meta_description?.trim() || undefined,
     imageUrl: r.eyecatch_url ?? undefined,
     publishedAt: r.published_at ? toTokyoDateIso(r.published_at) : "",
-    updatedAt: r.updated_at ? toTokyoDateIso(r.updated_at) : undefined,
+    updatedAt: articleUpdatedAt(r.updated_at, r.published_at),
     readingMinutes: estimateReadingMinutes(body),
     sections: markdownToSections(body),
     sourceUrls: r.source_urls ?? undefined,

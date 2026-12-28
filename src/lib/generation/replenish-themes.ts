@@ -1,4 +1,5 @@
 import { restInsert, restSelect } from "@/lib/supabase/rest";
+import { loadPublicCategories } from "@/lib/supabase/categories";
 import { suggestThemes } from "@/lib/generation/theme-suggest";
 import type { ArticleGoal } from "@/lib/article-goal";
 
@@ -19,15 +20,12 @@ export async function replenishThemes(
   const need = target - have;
   const { themes } = await suggestThemes(need, "", goal);
 
-  const cats = await restSelect<{ id: string; slug: string }>(
-    "categories?select=id,slug",
-    0,
-  );
-  const bySlug = new Map((cats ?? []).map((c) => [c.slug, c.id]));
+  const cats = await loadPublicCategories();
+  const bySlug = new Map(cats.map((c) => [c.slug, c.id]));
 
-  const rows = themes.map((t) => ({
+  const rows = themes.filter((t) => bySlug.has(t.categorySlug)).map((t) => ({
     title: t.title,
-    category_id: bySlug.get(t.categorySlug) ?? null,
+    category_id: bySlug.get(t.categorySlug),
     target_keyword: t.targetKeyword,
     article_type: t.articleType,
     article_goal: t.articleGoal ?? goal ?? null,

@@ -99,7 +99,6 @@ async function main(): Promise<void> {
 
     await restUpdate(`articles?id=eq.${encodeURIComponent(article.id)}`, {
       eyecatch_url: url,
-      updated_at: new Date().toISOString(),
     });
     console.log(`[ok] db eyecatch_url=${url}`);
   }
