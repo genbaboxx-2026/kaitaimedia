@@ -117,7 +117,7 @@ export default async function HomePage() {
 
         {/* ニュース（最大10件） */}
         <section className="border-t border-slate-100">
-          <FeedSectionHeader title="今日のニュース" />
+          <FeedSectionHeader title="国土交通省の発表" />
           <div className="mt-1">
             {newsRows.map((item) => (
               <NewsListItem key={item.id} item={item} />
@@ -232,7 +232,7 @@ export default async function HomePage() {
 
               {newsRows.length > 0 && (
                 <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6">
-                  <FeedSectionHeader title="今日のニュース" />
+                  <FeedSectionHeader title="国土交通省の発表" />
                   <div className="mt-3 grid gap-x-8 sm:grid-cols-2">
                     {newsRows.map((item) => (
                       <NewsListItem key={item.id} item={item} />
