@@ -85,11 +85,12 @@ export function SettingsForm({ initial }: { initial?: GenerationSettings }) {
   function handleSave() {
     setError(null);
     const entries: { key: string; value: string }[] = [
-      { key: "auto_publish_enabled", value: String(s.autoPublishEnabled) },
       { key: "generation_enabled", value: String(s.generationEnabled) },
       { key: "generation_time", value: s.generationTime },
       { key: "generation_interval_days", value: String(s.generationIntervalDays) },
       { key: "articles_per_day", value: String(s.articlesPerDay) },
+      { key: "generation_goal_sequence", value: s.generationGoalSequence },
+      { key: "auto_publish_enabled", value: "false" },
       { key: "min_char_count", value: String(s.minCharCount) },
       { key: "max_char_count", value: String(s.maxCharCount) },
       { key: "writing_style", value: s.writingStyle },
@@ -149,8 +150,19 @@ export function SettingsForm({ initial }: { initial?: GenerationSettings }) {
 
       <div className="mt-6 space-y-5">
         <Section title="自動生成の制御">
-          <Row label="完全自動公開" hint="ON=合格記事を即公開 / OFF=すべて下書き">
-            <Toggle checked={s.autoPublishEnabled} onChange={(v) => set("autoPublishEnabled", v)} />
+          <Row label="完全自動公開" hint="OFF固定。生成した記事はすべて下書きにし、人が確認して公開します">
+            <span className="text-sm font-bold text-slate-600">OFF</span>
+          </Row>
+          <Row
+            label="生成順"
+            hint="JSON配列。deal / field / people / industry。成功したときだけ次へ進みます"
+          >
+            <textarea
+              value={s.generationGoalSequence}
+              onChange={(e) => set("generationGoalSequence", e.target.value)}
+              rows={3}
+              className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm focus:border-navy-600 focus:outline-none"
+            />
           </Row>
           <Row label="自動生成を有効にする" hint="OFFで生成自体を停止">
             <Toggle checked={s.generationEnabled} onChange={(v) => set("generationEnabled", v)} />

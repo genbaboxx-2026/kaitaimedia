@@ -23,6 +23,8 @@ const CHECK_KEYS = [
   "seo_length",
   "link_alive",
   "source_url",
+  "ai_work_text",
+  "duplicate_heading",
   "title_similarity",
   "body_similarity",
   "ai_quality",
@@ -39,6 +41,8 @@ const CHECK_DEFAULT_ENABLED: Record<(typeof CHECK_KEYS)[number], boolean> = {
   seo_length: true,
   link_alive: false,
   source_url: false,
+  ai_work_text: true,
+  duplicate_heading: true,
   title_similarity: false,
   body_similarity: false,
   ai_quality: false,
@@ -63,6 +67,8 @@ export async function buildThresholds(
   return {
     minChar: getNumber(settings, "min_char_count", 3500),
     maxChar: getNumber(settings, "max_char_count", 5000),
+    industryMinChar: getNumber(settings, "industry_min_char_count", 800),
+    industryMaxChar: getNumber(settings, "industry_max_char_count", 1500),
     seoTitleMax: getNumber(settings, "seo_title_max_length", 32),
     metaDescMax: getNumber(settings, "meta_description_max_length", 120),
     titleSim: getNumber(settings, "title_similarity_threshold", 0.9),
@@ -72,7 +78,31 @@ export async function buildThresholds(
     enabled,
     ngExpressions,
     numberExclusions,
+    aiWorkTextPatterns: parseAiWorkTextPatterns(
+      getString(settings, "ai_work_text_patterns", ""),
+    ),
   };
+}
+
+const DEFAULT_AI_WORK_TEXT_PATTERNS = [
+  "以下のように修正します",
+  "修正しました。以下",
+  "ご指摘を踏まえ",
+  "承知しました。",
+];
+
+function parseAiWorkTextPatterns(raw: string): string[] {
+  if (!raw.trim()) return [...DEFAULT_AI_WORK_TEXT_PATTERNS];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((x): x is string => typeof x === "string" && x.trim() !== "");
+  } catch {
+    return raw
+      .split(/[\n,]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
 }
 
 export async function runQualityChecks(
@@ -80,6 +110,10 @@ export async function runQualityChecks(
   settings: Record<string, string>,
 ): Promise<QualityReport> {
   const thr = await buildThresholds(settings);
+  if (input.articleGoal === "industry") {
+    thr.minChar = thr.industryMinChar;
+    thr.maxChar = thr.industryMaxChar;
+  }
 
   const layer1 = await runLayer1(input, thr);
   const layer2 = await runLayer2(input, thr);

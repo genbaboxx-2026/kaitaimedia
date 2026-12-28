@@ -63,6 +63,7 @@ export default async function AdminArticlePreviewPage({
             midPromo={
               <ArticleCategoryPromo
                 categorySlug={article.categorySlug}
+                articleGoal={article.articleGoal}
                 placement="body"
               />
             }

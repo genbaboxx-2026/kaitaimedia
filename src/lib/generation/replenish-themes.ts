@@ -1,19 +1,23 @@
 import { restInsert, restSelect } from "@/lib/supabase/rest";
 import { suggestThemes } from "@/lib/generation/theme-suggest";
+import type { ArticleGoal } from "@/lib/article-goal";
 
-// 未生成テーマの在庫を target 件まで自動補充する（標準運用：常に約20件を保つ）。
-// 日次バッチの先頭で呼ぶ。service key・AIキー未設定時は 0 を返してスキップ。
-export async function replenishThemes(target = 20): Promise<number> {
+// 未生成テーマの在庫を target 件まで自動補充する。
+// 定期生成では使わない。AI失敗時はダミーを入れない。
+export async function replenishThemes(
+  target = 20,
+  goal?: ArticleGoal,
+): Promise<number> {
   const pending = await restSelect<{ id: string }>(
     "themes?select=id&status=eq.pending",
     0,
   );
-  if (pending === null) return 0; // DB未接続
+  if (pending === null) return 0;
   const have = pending.length;
   if (have >= target) return 0;
 
   const need = target - have;
-  const { themes } = await suggestThemes(need);
+  const { themes } = await suggestThemes(need, "", goal);
 
   const cats = await restSelect<{ id: string; slug: string }>(
     "categories?select=id,slug",
@@ -26,6 +30,7 @@ export async function replenishThemes(target = 20): Promise<number> {
     category_id: bySlug.get(t.categorySlug) ?? null,
     target_keyword: t.targetKeyword,
     article_type: t.articleType,
+    article_goal: t.articleGoal ?? goal ?? null,
     priority: t.priority,
     status: "pending",
   }));

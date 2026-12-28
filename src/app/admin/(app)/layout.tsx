@@ -6,6 +6,8 @@ import { AdminBottomNav } from "@/components/admin/admin-bottom-nav";
 import { AdminMobileHeader } from "@/components/admin/admin-mobile-header";
 import { AdminPrefetch } from "@/components/admin/admin-prefetch";
 import { SignOutButton } from "@/components/admin/sign-out-button";
+import { PendingDraftBanner } from "@/components/admin/pending-draft-banner";
+import { countPendingDrafts } from "@/lib/admin/fetch-articles";
 
 export default async function AdminAppLayout({
   children,
@@ -17,6 +19,8 @@ export default async function AdminAppLayout({
   if (!email) {
     redirect("/admin/login");
   }
+
+  const pendingDrafts = await countPendingDrafts();
 
   return (
     <div className="flex min-h-screen bg-white md:bg-slate-100">
@@ -39,6 +43,7 @@ export default async function AdminAppLayout({
 
       <div className="flex min-w-0 flex-1 flex-col">
         <AdminMobileHeader />
+        <PendingDraftBanner count={pendingDrafts} />
 
         <header className="hidden h-16 items-center justify-between border-b border-slate-200 bg-white px-6 md:flex">
           <div className="ml-auto flex items-center gap-4">

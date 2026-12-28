@@ -6,6 +6,7 @@ import type {
   SnsTrendPost,
   SnsTrendStatus,
 } from "@/lib/types";
+import { parseArticleGoal, type ArticleGoal } from "@/lib/article-goal";
 import {
   ALL_ARTICLES_NEWEST,
   ARTICLES,
@@ -79,6 +80,7 @@ interface ArticleRow {
   slug: string;
   title: string;
   article_type: ArticleType | null;
+  article_goal?: ArticleGoal | null;
   excerpt: string | null;
   body: string | null;
   seo_title: string | null;
@@ -92,8 +94,33 @@ interface ArticleRow {
   category: { slug: string } | null;
 }
 
-const ARTICLE_SELECT =
+const ARTICLE_SELECT_BASE =
   "slug,title,article_type,excerpt,body,seo_title,meta_description,eyecatch_url,published_at,updated_at,source_urls,tags,related_article_ids,category:categories(slug)";
+const ARTICLE_SELECT = `${ARTICLE_SELECT_BASE},article_goal`;
+
+let articleGoalColumn: boolean | null = null;
+
+async function selectArticleRows(
+  queryWithSelect: (select: string) => string,
+  revalidate: number,
+): Promise<ArticleRow[] | null> {
+  if (articleGoalColumn !== false) {
+    const withGoal = await restSelect<ArticleRow>(
+      queryWithSelect(ARTICLE_SELECT),
+      revalidate,
+    );
+    if (withGoal) {
+      articleGoalColumn = true;
+      return withGoal;
+    }
+  }
+  const base = await restSelect<ArticleRow>(
+    queryWithSelect(ARTICLE_SELECT_BASE),
+    revalidate,
+  );
+  if (base) articleGoalColumn = false;
+  return base;
+}
 
 function estimateReadingMinutes(body: string): number {
   const chars = body.replace(/\s/g, "").length;
@@ -107,6 +134,7 @@ function mapArticle(r: ArticleRow): Article {
     title: r.title,
     categorySlug: r.category?.slug ?? "news",
     articleType: r.article_type ?? "A",
+    articleGoal: parseArticleGoal(r.article_goal),
     // DBの旧excerpt（途中切れ・Markdown残存）を避け、本文から都度生成
     excerpt: body ? excerptFrom(body) : (r.excerpt ?? ""),
     seoTitle: r.seo_title?.trim() || undefined,
@@ -126,8 +154,9 @@ function mapArticle(r: ArticleRow): Article {
 async function fetchPublished(
   extraQuery: string,
 ): Promise<Article[] | null> {
-  const rows = await restSelect<ArticleRow>(
-    `articles?select=${ARTICLE_SELECT}&status=eq.published&${extraQuery}`,
+  const rows = await selectArticleRows(
+    (select) =>
+      `articles?select=${select}&status=eq.published&${extraQuery}`,
     REVALIDATE,
   );
   if (!rows) return null;
@@ -193,8 +222,9 @@ export async function getArticlesByCategory(slug: string): Promise<Article[]> {
   );
   const categoryId = cats?.[0]?.id;
   if (categoryId) {
-    const rows = await restSelect<ArticleRow>(
-      `articles?select=${ARTICLE_SELECT}&status=eq.published&category_id=eq.${encodeURIComponent(categoryId)}&order=published_at.desc.nullslast`,
+    const rows = await selectArticleRows(
+      (select) =>
+        `articles?select=${select}&status=eq.published&category_id=eq.${encodeURIComponent(categoryId)}&order=published_at.desc.nullslast`,
       REVALIDATE,
     );
     if (rows) {
@@ -236,8 +266,9 @@ export async function getRelatedArticles(
       .slice(0, limit)
       .map((id) => encodeURIComponent(id))
       .join(",");
-    const manual = await restSelect<ArticleRow>(
-      `articles?select=${ARTICLE_SELECT}&status=eq.published&id=in.(${idFilter})`,
+    const manual = await selectArticleRows(
+      (select) =>
+        `articles?select=${select}&status=eq.published&id=in.(${idFilter})`,
       REVALIDATE,
     );
     for (const r of manual ?? []) push(mapArticle(r));

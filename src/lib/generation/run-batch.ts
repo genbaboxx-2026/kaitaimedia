@@ -53,7 +53,7 @@ export async function runGenerationBatch(
       manualTheme: opts.manualTheme,
     });
     results.push(result);
-    if (result.status === "skipped") break;
+    if (result.status === "skipped" && !result.skipToNextGoal) break;
   }
   return { results, publishedDrafts: 0 };
 }

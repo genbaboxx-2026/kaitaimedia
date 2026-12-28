@@ -51,10 +51,11 @@ export async function addThemeAction(payload: {
   categorySlug: string;
   targetKeyword: string;
   articleType: "A" | "B" | "C";
+  articleGoal?: "deal" | "field" | "people" | "industry" | null;
   priority: "high" | "medium" | "low";
 }): Promise<{ ok: boolean; id?: string; error?: string }> {
   try {
-    const rows = await restInsert<{ id: string }>("themes", {
+    const row: Record<string, unknown> = {
       title: payload.title,
       category_id: await categoryIdBySlug(payload.categorySlug),
       target_keyword: payload.targetKeyword,
@@ -62,7 +63,16 @@ export async function addThemeAction(payload: {
       priority: payload.priority,
       status: "pending",
       sort_order: 9999,
-    });
+    };
+    if (payload.articleGoal) row.article_goal = payload.articleGoal;
+    let rows: { id: string }[];
+    try {
+      rows = await restInsert<{ id: string }>("themes", row);
+    } catch (e) {
+      if (!payload.articleGoal) throw e;
+      delete row.article_goal;
+      rows = await restInsert<{ id: string }>("themes", row);
+    }
     revalidatePath("/admin/generation");
     return { ok: true, id: rows[0]?.id };
   } catch (e) {
@@ -135,6 +145,39 @@ export async function savePromptAction(
     });
     revalidatePath("/admin/generation");
     return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export async function registerConfirmedThemesAction(): Promise<
+  ActionResult & { inserted?: number }
+> {
+  try {
+    const { CONFIRMED_THEMES } = await import(
+      "@/lib/generation/confirmed-themes"
+    );
+    const existing = await restSelect<{ title: string }>(
+      "themes?select=title&order=id.asc",
+      0,
+    );
+    const have = new Set((existing ?? []).map((r) => r.title));
+    let inserted = 0;
+    for (const t of CONFIRMED_THEMES) {
+      if (have.has(t.title)) continue;
+      const res = await addThemeAction({
+        title: t.title,
+        categorySlug: t.categorySlug,
+        targetKeyword: t.targetKeyword,
+        articleType: t.articleType,
+        articleGoal: t.articleGoal,
+        priority: t.priority,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+      inserted += 1;
+    }
+    revalidatePath("/admin/generation");
+    return { ok: true, inserted };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

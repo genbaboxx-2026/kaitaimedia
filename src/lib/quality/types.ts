@@ -1,4 +1,5 @@
 import type { ArticleType } from "@/lib/types";
+import type { ArticleGoal } from "@/lib/article-goal";
 
 export interface QualityInput {
   title: string;
@@ -6,9 +7,12 @@ export interface QualityInput {
   seoTitle: string;
   metaDescription: string;
   articleType: ArticleType;
+  articleGoal?: ArticleGoal | null;
   hasCta: boolean;
   hasImage: boolean;
   sourceUrls: string[];
+  sourceName?: string;
+  sourceDate?: string;
   /** 第2層の自己除外用（既存記事の更新時） */
   articleId?: string;
 }
@@ -24,6 +28,8 @@ export interface CheckResult {
 export interface QualityThresholds {
   minChar: number;
   maxChar: number;
+  industryMinChar: number;
+  industryMaxChar: number;
   seoTitleMax: number;
   metaDescMax: number;
   titleSim: number;
@@ -33,6 +39,7 @@ export interface QualityThresholds {
   enabled: Record<string, boolean>;
   ngExpressions: string[];
   numberExclusions: string[];
+  aiWorkTextPatterns: string[];
 }
 
 export interface QualityReport {

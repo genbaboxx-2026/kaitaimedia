@@ -17,6 +17,7 @@ import type {
   ThemeStatus,
 } from "@/lib/admin-data";
 import type { ArticleType } from "@/lib/types";
+import { parseArticleGoal, type ArticleGoal } from "@/lib/article-goal";
 
 export interface ActivePrompt {
   step: PromptStep;
@@ -77,6 +78,10 @@ export async function fetchGenerationSettings(): Promise<GenerationSettings> {
     ),
     aiModel: s("ai_model", DEFAULT_SETTINGS.aiModel),
     checks,
+    generationGoalSequence: s(
+      "generation_goal_sequence",
+      DEFAULT_SETTINGS.generationGoalSequence,
+    ),
   };
 }
 
@@ -87,20 +92,37 @@ export async function fetchPendingThemes(): Promise<Theme[] | null> {
     title: string;
     target_keyword: string | null;
     article_type: ArticleType;
+    article_goal?: ArticleGoal | null;
     priority: ThemePriority;
     status: ThemeStatus;
     category: { slug: string } | null;
   }>(
-    "themes?select=id,title,target_keyword,article_type,priority,status,category:categories(slug)&status=eq.pending&order=sort_order.asc,created_at.asc",
+    "themes?select=id,title,target_keyword,article_type,article_goal,priority,status,category:categories(slug)&status=eq.pending&order=sort_order.asc,created_at.asc",
     0,
   );
-  if (!rows) return null;
-  return rows.map((r) => ({
+  const fallback =
+    rows ??
+    (await restSelect<{
+      id: string;
+      title: string;
+      target_keyword: string | null;
+      article_type: ArticleType;
+      article_goal?: ArticleGoal | null;
+      priority: ThemePriority;
+      status: ThemeStatus;
+      category: { slug: string } | null;
+    }>(
+      "themes?select=id,title,target_keyword,article_type,priority,status,category:categories(slug)&status=eq.pending&order=sort_order.asc,created_at.asc",
+      0,
+    ));
+  if (!fallback) return null;
+  return fallback.map((r) => ({
     id: r.id,
     title: r.title,
     categorySlug: r.category?.slug ?? CATEGORIES[0].slug,
     targetKeyword: r.target_keyword ?? "",
     articleType: r.article_type ?? "A",
+    articleGoal: parseArticleGoal(r.article_goal),
     priority: r.priority ?? "medium",
     status: r.status ?? "pending",
   }));

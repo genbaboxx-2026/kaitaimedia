@@ -36,6 +36,7 @@ export interface GenerationSettings {
   perArticleCostLimitUsd: number;
   aiModel: string;
   checks: Record<string, boolean>;
+  generationGoalSequence: string;
 }
 
 // リンク死活・類似度・AI定性は運用上OFFのため設定UIからも除外（DBキーは残す）。
@@ -45,6 +46,8 @@ export const CHECK_ITEMS: { key: string; label: string; layer: number }[] = [
   { key: "heading", label: "見出し階層", layer: 1 },
   { key: "ng_expression", label: "禁止表現", layer: 1 },
   { key: "seo_length", label: "SEO文字数", layer: 1 },
+  { key: "ai_work_text", label: "AI作業文の混入", layer: 1 },
+  { key: "duplicate_heading", label: "同じ見出しの重複", layer: 1 },
 ];
 
 export const AI_MODELS = ["claude-sonnet-5", "claude-opus-4-8", "claude-haiku-4-5-20251001"];
@@ -77,6 +80,8 @@ export const DEFAULT_SETTINGS: GenerationSettings = {
   perArticleCostLimitUsd: 3,
   aiModel: "claude-sonnet-5",
   checks: Object.fromEntries(CHECK_ITEMS.map((c) => [c.key, true])),
+  generationGoalSequence:
+    '["deal","field","deal","industry","people","deal","field","people","deal","industry"]',
 };
 
 // ---------------- プロンプト管理 ----------------
@@ -88,7 +93,10 @@ export type PromptStep =
   | "quality"
   | "news_editorial"
   | "sns_trends"
-  | "ninkuboxx_diag";
+  | "ninkuboxx_diag"
+  | "duplicate_check"
+  | "duplicate_check_batch"
+  | "industry_title";
 
 export const PROMPT_STEP_LABEL: Record<PromptStep, string> = {
   structure: "構成生成",
@@ -99,6 +107,9 @@ export const PROMPT_STEP_LABEL: Record<PromptStep, string> = {
   news_editorial: "ニュース自社解説",
   sns_trends: "SNSトレンド取得",
   ninkuboxx_diag: "NiNKU BOXX組織診断",
+  duplicate_check: "重複判定",
+  duplicate_check_batch: "重複判定（複数）",
+  industry_title: "業界記事の題名",
 };
 
 export interface PromptVersion {
@@ -227,6 +238,48 @@ export const PROMPTS: PromptStepData[] = [
         createdAt: "2026-08-05",
         content:
           "NiNKU BOXX組織診断のフィードバックを5文で書く。スコア: {{scores}} / 回答: {{answers_summary}} / 総合: {{overall_label}}",
+      },
+    ],
+  },
+  {
+    step: "duplicate_check",
+    variables: ["{{title}}", "{{keyword}}", "{{existing}}"],
+    activeVersion: 1,
+    versions: [
+      {
+        version: 1,
+        note: "読者の知りたいこととできることが同じかの重複判定",
+        createdAt: "2026-12-28",
+        content:
+          "あなたは解体業界メディアの編集者です。新しいテーマが既存記事と重複するかを判定し、JSONだけを返してください。\n重複とは、読者が知りたいことと、記事を読んでできるようになることが、既存記事とほぼ同じ場合です。\n- 言い換え、語順の違い、似た言葉への置き換えだけなら重複\n- 対象が同じでも、扱う作業または解決したい困りごとが違えば重複ではない\n- 分野が近いだけでは重複にしない\n題名: {{title}} キーワード: {{keyword}} 既存: {{existing}}",
+      },
+    ],
+  },
+  {
+    step: "duplicate_check_batch",
+    variables: ["{{candidates}}", "{{existing}}"],
+    activeVersion: 1,
+    versions: [
+      {
+        version: 1,
+        note: "複数テーマをまとめて重複判定",
+        createdAt: "2026-12-28",
+        content:
+          "あなたは解体業界メディアの編集者です。新しいテーマが既存記事と重複するかを判定し、JSONだけを返してください。\n重複とは、読者が知りたいことと、記事を読んでできるようになることが、既存記事とほぼ同じ場合です。\n- 言い換え、語順の違い、似た言葉への置き換えだけなら重複\n- 対象が同じでも、扱う作業または解決したい困りごとが違えば重複ではない\n- 分野が近いだけでは重複にしない\n新しいテーマ: {{candidates}} 既存: {{existing}}",
+      },
+    ],
+  },
+  {
+    step: "industry_title",
+    variables: ["{{announcement_title}}", "{{body}}"],
+    activeVersion: 1,
+    versions: [
+      {
+        version: 1,
+        note: "発表内容に合わせた業界記事の題名",
+        createdAt: "2026-12-28",
+        content:
+          "発表の見出しは使わず、本文の内容に合わせて題名を1つJSONで返す。発表見出し: {{announcement_title}} 本文: {{body}}",
       },
     ],
   },

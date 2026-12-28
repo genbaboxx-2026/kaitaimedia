@@ -176,6 +176,7 @@ export default async function ArticleDetailPage({
             midPromo={
               <ArticleCategoryPromo
                 categorySlug={article.categorySlug}
+                articleGoal={article.articleGoal}
                 placement="body"
               />
             }
@@ -217,6 +218,7 @@ export default async function ArticleDetailPage({
           <div className="mt-10 lg:hidden">
             <ArticleCategoryPromo
               categorySlug={article.categorySlug}
+              articleGoal={article.articleGoal}
               placement="footer"
             />
           </div>

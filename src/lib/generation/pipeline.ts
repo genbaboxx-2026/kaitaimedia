@@ -5,7 +5,7 @@ import { embed, toVectorLiteral } from "@/lib/ai/embeddings";
 import { loadMasterLabels, loadMasterPairs } from "@/lib/quality/masters";
 import { persistQualityChecks, runQualityChecks } from "@/lib/quality";
 import type { CheckResult } from "@/lib/quality/types";
-import { restInsert, restRpc, restSelect, restUpdate } from "@/lib/supabase/rest";
+import { restInsert, restRpc, restSelect, restUpdate, restUpsert } from "@/lib/supabase/rest";
 import {
   generateEyecatchPng,
   generateAiEyecatchPng,
@@ -21,8 +21,40 @@ import { notifySlack } from "@/lib/notify/slack";
 import { USD_JPY_RATE } from "@/lib/ai/pricing";
 import { excerptFrom } from "@/lib/excerpt";
 import type { ArticleType } from "@/lib/types";
+import {
+  articleTypeForGoal,
+  goalInstructionKey,
+  parseArticleGoal,
+  type ArticleGoal,
+} from "@/lib/article-goal";
 import { isBlockedTheme } from "@/lib/generation/theme-policy";
 import { stripBrandFromTitle } from "@/lib/seo";
+import {
+  judgeSubjectDuplicate,
+  judgeSubjectDuplicates,
+} from "@/lib/generation/ai-duplicate";
+import { loadExistingArticleRefs } from "@/lib/generation/existing-articles";
+import {
+  formatIndustryMaterialBlock,
+  pickIndustryMaterial,
+  type IndustryMaterial,
+} from "@/lib/generation/industry-materials";
+import { generateIndustryTitle } from "@/lib/generation/industry-title";
+import {
+  appendIndustrySource,
+  formatIndustrySourceLine,
+} from "@/lib/generation/industry-page";
+import {
+  blockedThemeReason,
+  duplicateThemeReason,
+  industrySkipToNextGoal,
+  queuedThemesForGoal,
+  shouldAdvanceGoalCursor,
+} from "@/lib/generation/queue-select";
+import {
+  advanceGoalCursor,
+  loadGoalCursor,
+} from "@/lib/generation/goal-sequence";
 
 interface ThemeRow {
   /** テーマ在庫は廃止。その場生成なので id は持たない（null） */
@@ -31,7 +63,9 @@ interface ThemeRow {
   category_id: string | null;
   target_keyword: string | null;
   article_type: ArticleType;
+  article_goal: ArticleGoal | null;
   category: { name: string; slug: string } | null;
+  industryMaterial?: IndustryMaterial;
 }
 
 interface StructureData {
@@ -48,6 +82,10 @@ export interface PipelineResult {
   message: string;
   articleId?: string;
   slug?: string;
+  /** 業界材料なしなど、生成せず次の目的へ進めてよいとき */
+  skipToNextGoal?: boolean;
+  /** 品質チェックに合格したときだけ true */
+  qualityPassed?: boolean;
 }
 
 /** 管理画面からの手動指定テーマ */
@@ -64,6 +102,7 @@ export interface ManualThemeInput {
   categorySlug?: string;
   targetKeyword?: string;
   articleType?: ArticleType;
+  articleGoal?: ArticleGoal;
   /** custom でタイトル空のときの追加指示 */
   note?: string;
 }
@@ -78,6 +117,7 @@ type QueuedThemeRow = {
   category_id: string | null;
   target_keyword: string | null;
   article_type: ArticleType;
+  article_goal?: ArticleGoal | null;
   category: { name: string; slug: string } | null;
 };
 
@@ -88,76 +128,190 @@ function toThemeRow(t: QueuedThemeRow): ThemeRow {
     category_id: t.category_id,
     target_keyword: t.target_keyword,
     article_type: t.article_type ?? "A",
+    article_goal: parseArticleGoal(t.article_goal),
     category: t.category,
   };
 }
 
-// 手動で追加された未生成テーマがあれば、それを優先して1件取り出す（無ければ null）。
-// 法令・補助金手続きなどブロック対象は excluded にしてスキップする。
-async function selectQueuedTheme(): Promise<ThemeRow | null> {
-  const rows = await restSelect<QueuedThemeRow>(
+type CostUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+};
+
+type CostTrack = (r: CostUsage) => void;
+
+function jstYearMonth(d = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(d);
+  const year = parts.find((p) => p.type === "year")?.value ?? "";
+  const month = parts.find((p) => p.type === "month")?.value ?? "";
+  return `${year}-${month}`;
+}
+
+function existingWithoutTitles(
+  existing: { title: string; keyword: string }[],
+  titles: string[],
+): { title: string; keyword: string }[] {
+  const skip = new Set(titles.map((t) => t.trim()).filter(Boolean));
+  return existing.filter((row) => !skip.has(row.title.trim()));
+}
+
+async function selectQueuedThemeRows(): Promise<QueuedThemeRow[]> {
+  const withGoal = await restSelect<QueuedThemeRow>(
+    "themes?select=id,title,category_id,target_keyword,article_type,article_goal,category:categories(name,slug)&status=eq.pending&order=sort_order.asc,created_at.asc&limit=40",
+    0,
+  );
+  if (withGoal) return withGoal;
+  const fallback = await restSelect<QueuedThemeRow>(
     "themes?select=id,title,category_id,target_keyword,article_type,category:categories(name,slug)&status=eq.pending&order=sort_order.asc,created_at.asc&limit=40",
     0,
   );
-  for (const t of rows ?? []) {
+  if (!fallback) {
+    throw new Error("待ち行列を取得できませんでした");
+  }
+  return fallback;
+}
+
+async function excludeQueuedTheme(id: string, reason: string): Promise<void> {
+  console.warn(`[pipeline] テーマを除外: ${reason}`);
+  await restUpdate(`themes?id=eq.${encodeURIComponent(id)}`, {
+    status: "excluded",
+    note: reason,
+  });
+}
+
+async function judgeThemeDuplicate(
+  title: string,
+  keyword: string,
+  excludeThemeId?: string | null,
+): Promise<{
+  duplicate: boolean;
+  matchedTitle: string;
+  reason: string;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}> {
+  const existing = await loadExistingArticleRefs(excludeThemeId);
+  return judgeSubjectDuplicate({ title, keyword, existing });
+}
+
+// その回の型と一致する登録テーマだけを見る。対象外・重複は除外して次を試す。
+async function selectQueuedTheme(
+  preferredGoal?: ArticleGoal | null,
+  track?: CostTrack,
+): Promise<ThemeRow | null> {
+  const rows = await selectQueuedThemeRows();
+  const ordered = preferredGoal ? queuedThemesForGoal(rows, preferredGoal) : rows;
+  const usable: QueuedThemeRow[] = [];
+  for (const t of ordered) {
     const slug = t.category?.slug ?? null;
-    if (isBlockedTheme(t.title, slug)) {
-      console.warn(
-        `[pipeline] 方針外テーマを除外: ${t.title} (category=${slug ?? "?"})`,
-      );
-      await restUpdate(`themes?id=eq.${encodeURIComponent(t.id)}`, {
-        status: "excluded",
-      });
+    const blocked = blockedThemeReason(t.title, slug);
+    if (blocked) {
+      await excludeQueuedTheme(t.id, blocked);
       continue;
     }
-    return toThemeRow(t);
+    usable.push(t);
+  }
+
+  for (let i = 0; i < usable.length; i += 5) {
+    const batch = usable.slice(i, i + 5);
+    const existing = existingWithoutTitles(
+      await loadExistingArticleRefs(),
+      batch.map((t) => t.title),
+    );
+    const judged = await judgeSubjectDuplicates({
+      candidates: batch.map((t) => ({
+        title: t.title,
+        keyword: t.target_keyword ?? "",
+      })),
+      existing,
+    });
+    track?.(judged);
+    for (let j = 0; j < batch.length; j += 1) {
+      const t = batch[j];
+      const result = judged.results[j];
+      if (result?.duplicate) {
+        await excludeQueuedTheme(
+          t.id,
+          duplicateThemeReason(result.matchedTitle || result.reason || "既存記事"),
+        );
+        continue;
+      }
+      return toThemeRow(t);
+    }
   }
   return null;
 }
 
 async function selectThemeById(id: string): Promise<ThemeRow | null> {
-  const rows = await restSelect<QueuedThemeRow>(
-    `themes?select=id,title,category_id,target_keyword,article_type,category:categories(name,slug)&id=eq.${encodeURIComponent(id)}&status=eq.pending&limit=1`,
+  const withGoal = await restSelect<QueuedThemeRow>(
+    `themes?select=id,title,category_id,target_keyword,article_type,article_goal,category:categories(name,slug)&id=eq.${encodeURIComponent(id)}&status=eq.pending&limit=1`,
     0,
   );
+  const rows =
+    withGoal ??
+    (await restSelect<QueuedThemeRow>(
+      `themes?select=id,title,category_id,target_keyword,article_type,category:categories(name,slug)&id=eq.${encodeURIComponent(id)}&status=eq.pending&limit=1`,
+      0,
+    ));
   const t = rows?.[0];
   if (!t) return null;
-  if (isBlockedTheme(t.title, t.category?.slug ?? null)) {
-    await restUpdate(`themes?id=eq.${encodeURIComponent(t.id)}`, {
-      status: "excluded",
-    });
+  const blocked = blockedThemeReason(t.title, t.category?.slug ?? null);
+  if (blocked) {
+    await excludeQueuedTheme(t.id, blocked);
     return null;
   }
   return toThemeRow(t);
 }
 
-// トピックをその場生成：AIに数件提案させ、既存記事と重複しない最初の1件を採用する。
 async function generateTopic(
   instruction: string,
   titleSim: number,
+  goal: ArticleGoal,
+  track?: CostTrack,
 ): Promise<ThemeRow | null> {
   const { suggestThemes } = await import("@/lib/generation/theme-suggest");
   const cats = await restSelect<{ id: string; slug: string; name: string }>(
     "categories?select=id,slug,name",
     0,
   );
-  const bySlug = new Map((cats ?? []).map((c) => [c.slug, c]));
-
+  if (!cats) {
+    throw new Error("カテゴリー一覧を取得できませんでした");
+  }
+  const bySlug = new Map(cats.map((c) => [c.slug, c]));
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const { themes } = await suggestThemes(5, instruction);
-    for (const s of themes) {
-      if (!s?.title) continue;
-      if (isBlockedTheme(s.title, s.categorySlug)) continue;
-      if (await isDuplicateTheme(s.title, titleSim)) continue; // 既存と類似なら次の候補へ
-      const cat = bySlug.get(s.categorySlug) ?? cats?.[0];
+    const suggested = await suggestThemes(5, instruction, goal);
+    track?.(suggested);
+    const candidates = suggested.themes.filter(
+      (s) => s?.title && !isBlockedTheme(s.title, s.categorySlug),
+    );
+    if (candidates.length === 0) continue;
+    const existing = await loadExistingArticleRefs();
+    const judged = await judgeSubjectDuplicates({
+      candidates: candidates.map((s) => ({
+        title: s.title,
+        keyword: s.targetKeyword ?? "",
+      })),
+      existing,
+    });
+    track?.(judged);
+    for (let i = 0; i < candidates.length; i += 1) {
+      const s = candidates[i];
+      if (judged.results[i]?.duplicate) continue;
+      if (await isDuplicateTheme(s.title, titleSim)) continue;
+      const cat = bySlug.get(s.categorySlug) ?? cats[0];
       return {
         id: null,
         title: s.title,
         category_id: cat?.id ?? null,
         target_keyword: s.targetKeyword ?? "",
-        article_type: (["A", "B", "C"].includes(s.articleType)
-          ? s.articleType
-          : "A") as ArticleType,
+        article_type: articleTypeForGoal(goal),
+        article_goal: goal,
         category: cat ? { name: cat.name, slug: cat.slug } : null,
       };
     }
@@ -184,11 +338,12 @@ async function resolveManualTheme(
   input: ManualThemeInput,
   settingsInstruction: string,
   titleSim: number,
+  track?: CostTrack,
 ): Promise<ThemeRow | null> {
   const mode = input.mode ?? "queue_top";
 
   if (mode === "queue_top") {
-    return selectQueuedTheme();
+    return selectQueuedTheme(input.articleGoal ?? null, track);
   }
 
   if (mode === "theme_id") {
@@ -219,6 +374,7 @@ async function resolveManualTheme(
       category_id: cat?.id ?? null,
       target_keyword: input.targetKeyword?.trim() ?? "",
       article_type: articleType,
+      article_goal: input.articleGoal ?? null,
       category: cat ? { name: cat.name, slug: cat.slug } : null,
     };
   }
@@ -232,7 +388,12 @@ async function resolveManualTheme(
       : "",
     input.note?.trim() ? `追加の指示: ${input.note.trim()}` : "",
   ].filter(Boolean);
-  const theme = await generateTopic(parts.join(" "), titleSim);
+  const theme = await generateTopic(
+    parts.join(" "),
+    titleSim,
+    input.articleGoal ?? "field",
+    track,
+  );
   if (!theme) return null;
   if (cat) {
     theme.category_id = cat.id;
@@ -254,6 +415,7 @@ export async function runGenerationPipeline(opts?: {
   manualTheme?: ManualThemeInput;
 }): Promise<PipelineResult> {
   const settings = await loadSettings();
+  void opts?.forceDraft;
 
   // 1. 自動生成の有効/無効（手動 force 時はスキップしない）
   if (!opts?.force && !getBool(settings, "generation_enabled", true)) {
@@ -261,8 +423,8 @@ export async function runGenerationPipeline(opts?: {
   }
 
   const model = getModel(settings);
-  const autoPublish =
-    !opts?.forceDraft && getBool(settings, "auto_publish_enabled", false);
+  // 完全自動公開はOFF。生成記事はすべて下書きにし、人が確認して公開する。
+  const autoPublish = false;
   const maxRevisions = getNumber(settings, "max_auto_revisions", 2);
   const titleSim = getNumber(settings, "title_similarity_threshold", 0.9);
 
@@ -282,8 +444,8 @@ export async function runGenerationPipeline(opts?: {
   const keepFailed = getBool(settings, "keep_failed_as_draft", true);
   const bodyMaxTokens = premium ? 32000 : 12000;
   // 文字数は管理画面と同じ設定を使う（プレミアムも共通化）
-  const bodyMinChars = getNumber(settings, "min_char_count", 3500);
-  const bodyMaxChars = getNumber(settings, "max_char_count", 5000);
+  let bodyMinChars = getNumber(settings, "min_char_count", 3500);
+  let bodyMaxChars = getNumber(settings, "max_char_count", 5000);
 
   // 1記事あたりのコスト上限（USD）。0 は無効。超過でその記事を中断。
   const perArticleCostLimit = getNumber(settings, "per_article_cost_limit_usd", 3);
@@ -300,60 +462,40 @@ export async function runGenerationPipeline(opts?: {
       `generation_logs?select=estimated_cost&started_at=gte.${firstOfMonth}`,
       0,
     );
-    const spentUsd = (logs ?? []).reduce((s, l) => s + (l.estimated_cost ?? 0), 0);
+    if (logs === null) {
+      await notifySlack(
+        "記事生成：今月の利用額を取得できなかったため生成を中止しました。",
+      );
+      return {
+        status: "skipped",
+        message: "今月の利用額を取得できなかったため生成を中止しました",
+      };
+    }
+    const spentUsd = logs.reduce((s, l) => s + (l.estimated_cost ?? 0), 0);
     const spentJpy = spentUsd * USD_JPY_RATE;
     if (spentJpy >= budgetLimitJpy) {
-      await notifySlack(
-        `記事生成：月間コスト上限（約¥${Math.round(spentJpy)} / 上限¥${budgetLimitJpy}）に達したため自動停止しました。`,
-      );
+      const monthKey = jstYearMonth();
+      const notified = getString(settings, "monthly_ai_budget_notified_month", "");
+      if (notified !== monthKey) {
+        await notifySlack(
+          `記事生成：月間コスト上限（約¥${Math.round(spentJpy)} / 上限¥${budgetLimitJpy}）に達したため自動停止しました。`,
+        );
+        await restUpsert(
+          "settings",
+          {
+            key: "monthly_ai_budget_notified_month",
+            value: monthKey,
+            value_type: "string",
+            description: "月間AI上限のSlack通知を出した年月（JST YYYY-MM）",
+          },
+          "key",
+        );
+      }
       return { status: "skipped", message: "月間コスト上限に達したため停止しました" };
     }
   }
 
-  // 2. トピック決定：画面指定 → キューテーマ → AI考案
-  const instruction = getString(settings, "generation_instruction", "");
-  let theme: ThemeRow | null;
-  if (opts?.manualTheme) {
-    theme = await resolveManualTheme(opts.manualTheme, instruction, titleSim);
-    if (!theme) {
-      const mode = opts.manualTheme.mode ?? "queue_top";
-      if (mode === "queue_top") {
-        return {
-          status: "skipped",
-          message:
-            "待ち行列にテーマがありません。生成条件でテーマを追加するか、手入力で生成してください。",
-        };
-      }
-      if (mode === "theme_id") {
-        return {
-          status: "skipped",
-          message: "指定のテーマが見つかりません（削除済み／生成済みの可能性）。",
-        };
-      }
-      return {
-        status: "skipped",
-        message: "重複しない新しいトピックを生成できませんでした",
-      };
-    }
-  } else {
-    theme =
-      (await selectQueuedTheme()) ??
-      (await generateTopic(instruction, titleSim));
-    if (!theme) {
-      await notifySlack(
-        "記事生成：重複しないトピックを生成できませんでした（既存記事が多い可能性）。",
-      );
-      return {
-        status: "skipped",
-        message: "重複しない新しいトピックを生成できませんでした",
-      };
-    }
-  }
-
-  const categoryName = theme.category?.name ?? "";
-  const categorySlug = theme.category?.slug ?? "news";
-
-  // トークン/コスト集計
+  // トークン/コスト集計。テーマ決定前から記録する
   let inputTokens = 0;
   let outputTokens = 0;
   let cost = 0;
@@ -370,6 +512,197 @@ export async function runGenerationPipeline(opts?: {
     cost += r.costUsd;
     assertCostUnderLimit();
   };
+
+  const logRows = await restInsert<{ id: string }>("generation_logs", {
+    ai_model: model,
+    status: "draft",
+  });
+  const logId = logRows[0].id;
+
+  const abortRun = async (
+    message: string,
+    extra?: { skipToNextGoal?: boolean; notify?: string },
+  ): Promise<PipelineResult> => {
+    await restUpdate(`generation_logs?id=eq.${logId}`, {
+      status: "failed",
+      error_message: message,
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+      estimated_cost: cost,
+      finished_at: new Date().toISOString(),
+    });
+    if (extra?.notify) await notifySlack(extra.notify);
+    return {
+      status: "skipped",
+      message,
+      skipToNextGoal: extra?.skipToNextGoal,
+    };
+  };
+
+  // 2. トピック決定：画面指定 → 手動登録テーマ → 目的に沿ったAI考案
+  const instruction = getString(settings, "generation_instruction", "");
+  const cursor = await loadGoalCursor();
+  const currentGoal = cursor.current;
+  let theme: ThemeRow | null;
+  try {
+    if (opts?.manualTheme) {
+      theme = await resolveManualTheme(
+        opts.manualTheme,
+        instruction,
+        titleSim,
+        track,
+      );
+      if (!theme) {
+        const mode = opts.manualTheme.mode ?? "queue_top";
+        if (mode === "queue_top") {
+          return abortRun(
+            "待ち行列にテーマがありません。生成条件でテーマを追加するか、手入力で生成してください。",
+          );
+        }
+        if (mode === "theme_id") {
+          return abortRun(
+            "指定のテーマが見つかりません（削除済み／生成済みの可能性）。",
+          );
+        }
+        return abortRun("重複しない新しいトピックを生成できませんでした");
+      }
+    } else {
+      theme = await selectQueuedTheme(currentGoal, track);
+      if (!theme && currentGoal === "industry") {
+        const triedUrls = new Set<string>();
+        let industryTried = 0;
+        const cats = await restSelect<{ id: string; slug: string; name: string }>(
+          "categories?select=id,slug,name&slug=eq.industry&limit=1",
+          0,
+        );
+        if (cats === null) {
+          throw new Error("業界カテゴリーを取得できませんでした");
+        }
+        const cat = cats[0];
+        while (!theme && industryTried < 3) {
+          const material = await pickIndustryMaterial(triedUrls);
+          if (!material) {
+            if (industryTried === 0) {
+              return abortRun(
+                "業界記事に使える国土交通省の発表がありません。次の型へ進みます。",
+                {
+                  skipToNextGoal: industrySkipToNextGoal({
+                    tried: 0,
+                    accepted: false,
+                  }),
+                },
+              );
+            }
+            break;
+          }
+          industryTried += 1;
+          triedUrls.add(material.url);
+          const titled = await generateIndustryTitle({
+            announcementTitle: material.title,
+            body: material.body,
+          });
+          track(titled);
+          if (isBlockedTheme(titled.title, "industry")) {
+            continue;
+          }
+          const judged = await judgeThemeDuplicate(titled.title, "");
+          track(judged);
+          if (judged.duplicate) {
+            continue;
+          }
+          theme = {
+            id: null,
+            title: titled.title,
+            category_id: cat?.id ?? null,
+            target_keyword: "",
+            article_type: "C",
+            article_goal: "industry",
+            category: cat
+              ? { name: cat.name, slug: cat.slug }
+              : { name: "業界動向", slug: "industry" },
+            industryMaterial: material,
+          };
+        }
+        if (!theme) {
+          return abortRun(
+            "業界記事の発表を最大3件試しましたが、重複または対象外のため生成しませんでした。次の型へ進みます。",
+            {
+              skipToNextGoal: industrySkipToNextGoal({
+                tried: industryTried,
+                accepted: false,
+              }),
+            },
+          );
+        }
+      }
+      if (!theme) {
+        try {
+          theme = await generateTopic(instruction, titleSim, currentGoal, track);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          if (msg.includes("重複判定") || msg.includes("JSON") || msg.includes("既存記事")) {
+            throw e;
+          }
+          return abortRun(`テーマ提案に失敗したため生成を中断しました（${msg}）`, {
+            notify: `記事生成：テーマ提案に失敗したため中断しました。${msg}`,
+          });
+        }
+      }
+      if (!theme) {
+        return abortRun("重複しない新しいトピックを生成できませんでした", {
+          notify:
+            "記事生成：重複しないトピックを生成できませんでした（既存記事が多い可能性）。",
+        });
+      }
+      if (!theme.article_goal) theme.article_goal = currentGoal;
+    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return abortRun(
+      `テーマ決定または重複判定に失敗したため生成を中断しました（${msg}）`,
+      {
+        notify: `記事生成：テーマ決定または重複判定に失敗したため中断しました。${msg}`,
+      },
+    );
+  }
+
+  if (theme && isBlockedTheme(theme.title, theme.category?.slug ?? null)) {
+    return abortRun("法令・アスベスト関連のため自動生成しません");
+  }
+  if (!theme.industryMaterial) {
+    try {
+      const judged = await judgeThemeDuplicate(
+        theme.title,
+        theme.target_keyword ?? "",
+        theme.id,
+      );
+      track(judged);
+      if (judged.duplicate) {
+        if (theme.id) {
+          await excludeQueuedTheme(
+            theme.id,
+            duplicateThemeReason(judged.matchedTitle || judged.reason || "既存記事"),
+          );
+        }
+        return abortRun(
+          `既存記事と重なるため生成しません（${judged.matchedTitle || judged.reason}）`,
+        );
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return abortRun(`重複判定に失敗したため生成を中断しました（${msg}）`, {
+        notify: `記事生成：重複判定に失敗したため中断しました。${msg}`,
+      });
+    }
+  }
+
+  if (theme.article_goal === "industry" || currentGoal === "industry") {
+    bodyMinChars = getNumber(settings, "industry_min_char_count", 800);
+    bodyMaxChars = getNumber(settings, "industry_max_char_count", 1500);
+  }
+
+  const categoryName = theme.category?.name ?? "";
+  const categorySlug = theme.category?.slug ?? "news";
 
   const [ngList, recommendedList, templates] = await Promise.all([
     loadMasterLabels("ng_expression"),
@@ -395,13 +728,9 @@ export async function runGenerationPipeline(opts?: {
     EXPERTISE_LABEL[getString(settings, "expertise_level", "intermediate")] ??
     EXPERTISE_LABEL.intermediate;
 
-  // generation_log を先に作成（進行中）
-  const logRows = await restInsert<{ id: string }>("generation_logs", {
+  await restUpdate(`generation_logs?id=eq.${logId}`, {
     theme_id: theme.id,
-    ai_model: model,
-    status: "draft",
   });
-  const logId = logRows[0].id;
 
   try {
     const promptVars: Record<string, string> = {
@@ -420,10 +749,32 @@ export async function runGenerationPipeline(opts?: {
         ? "記事末尾に「よくある質問」セクションを設ける（3問程度、Q&A形式、数値は書かない）。"
         : "FAQセクションは設けない。",
       masters: mastersStr,
+      article_goal: theme.article_goal ?? "",
+      target_reader:
+        theme.article_goal === "deal"
+          ? getString(
+              settings,
+              "deal_target_reader",
+              "解体会社の経営者・見積担当者",
+            )
+          : getString(settings, "target_reader", ""),
     };
+    const goalInstruction = theme.article_goal
+      ? getString(settings, goalInstructionKey(theme.article_goal), "")
+      : "";
+    const industryBlock = theme.industryMaterial
+      ? formatIndustryMaterialBlock(theme.industryMaterial)
+      : "";
 
     // 4. 構成生成（プレミアムは拡張思考で構成を練る。JSON安定のため検索は使わない）
-    const structurePrompt = interpolate(await getActivePrompt("structure"), promptVars);
+    const structurePrompt = [
+      interpolate(await getActivePrompt("structure"), promptVars),
+      goalInstruction ? `\n【記事の目的】\n${goalInstruction}` : "",
+      promptVars.target_reader
+        ? `\n【対象読者】${promptVars.target_reader}`
+        : "",
+      industryBlock ? `\n【使う発表】\n${industryBlock}` : "",
+    ].join("");
     const structureRes = await callJson<StructureData>({
       prompt: structurePrompt,
       model,
@@ -433,10 +784,17 @@ export async function runGenerationPipeline(opts?: {
     const promptStructure = structurePrompt;
 
     // 5. 本文生成（プレミアムは拡張思考＋Web検索＋長文）
-    const bodyPrompt = interpolate(await getActivePrompt("body"), {
-      ...promptVars,
-      structure: JSON.stringify(structureRes.data),
-    });
+    const bodyPrompt = [
+      interpolate(await getActivePrompt("body"), {
+        ...promptVars,
+        structure: JSON.stringify(structureRes.data),
+      }),
+      goalInstruction ? `\n【記事の目的】\n${goalInstruction}` : "",
+      promptVars.target_reader
+        ? `\n【対象読者】${promptVars.target_reader}`
+        : "",
+      industryBlock ? `\n【使う発表】\n${industryBlock}` : "",
+    ].join("");
     const bodyRes = await callText({
       prompt: bodyPrompt,
       model,
@@ -446,6 +804,16 @@ export async function runGenerationPipeline(opts?: {
     });
     track(bodyRes);
     let body = bodyRes.text;
+    if (theme.industryMaterial) {
+      body = appendIndustrySource(
+        body,
+        formatIndustrySourceLine({
+          title: theme.industryMaterial.title,
+          publishedAt: theme.industryMaterial.publishedAt,
+          url: theme.industryMaterial.url,
+        }),
+      );
+    }
     const firstDraft = body;
 
     // 6. SEO生成
@@ -497,9 +865,14 @@ export async function runGenerationPipeline(opts?: {
         seoTitle,
         metaDescription,
         articleType: theme.article_type,
+        articleGoal: theme.article_goal,
         hasCta: ctaId !== null,
         hasImage: eyecatchUrl !== null,
-        sourceUrls: [],
+        sourceUrls: theme.industryMaterial
+          ? [theme.industryMaterial.url]
+          : [],
+        sourceName: theme.industryMaterial?.sourceName,
+        sourceDate: theme.industryMaterial?.publishedAt,
       },
       settings,
     );
@@ -542,6 +915,16 @@ export async function runGenerationPipeline(opts?: {
       });
       track(fixRes);
       body = fixRes.text;
+      if (theme.industryMaterial) {
+        body = appendIndustrySource(
+          body,
+          formatIndustrySourceLine({
+            title: theme.industryMaterial.title,
+            publishedAt: theme.industryMaterial.publishedAt,
+            url: theme.industryMaterial.url,
+          }),
+        );
+      }
       report = await runQualityChecks(
         {
           title: theme.title,
@@ -549,9 +932,14 @@ export async function runGenerationPipeline(opts?: {
           seoTitle,
           metaDescription,
           articleType: theme.article_type,
+          articleGoal: theme.article_goal,
           hasCta: ctaId !== null,
           hasImage: eyecatchUrl !== null,
-          sourceUrls: [],
+          sourceUrls: theme.industryMaterial
+            ? [theme.industryMaterial.url]
+            : [],
+          sourceName: theme.industryMaterial?.sourceName,
+          sourceDate: theme.industryMaterial?.publishedAt,
         },
         settings,
       );
@@ -671,7 +1059,7 @@ export async function runGenerationPipeline(opts?: {
     const articleTags = keywordTag ? [keywordTag.slice(0, 80)] : [];
 
     // 記事を保存
-    const articleRows = await restInsert<{ id: string }>("articles", {
+    const articlePayload: Record<string, unknown> = {
       theme_id: theme.id,
       category_id: theme.category_id,
       cta_id: ctaId,
@@ -692,7 +1080,19 @@ export async function runGenerationPipeline(opts?: {
       quality_layers_total: report.checkedLayers,
       failed_check_items: report.failedItems,
       published_at: publishedAt,
-    });
+      source_urls: theme.industryMaterial
+        ? [theme.industryMaterial.url]
+        : [],
+    };
+    if (theme.article_goal) articlePayload.article_goal = theme.article_goal;
+    let articleRows: { id: string }[];
+    try {
+      articleRows = await restInsert<{ id: string }>("articles", articlePayload);
+    } catch (e) {
+      if (!theme.article_goal) throw e;
+      delete articlePayload.article_goal;
+      articleRows = await restInsert<{ id: string }>("articles", articlePayload);
+    }
     const articleId = articleRows[0].id;
 
     // 版管理（初稿・最終稿）
@@ -776,6 +1176,16 @@ export async function runGenerationPipeline(opts?: {
         report.passed ? "" : `／不合格項目：${report.failedItems.join("、")}`
       }`,
     );
+    if (
+      !opts?.manualTheme &&
+      shouldAdvanceGoalCursor({ qualityPassed: report.passed })
+    ) {
+      try {
+        await advanceGoalCursor();
+      } catch (e) {
+        console.error("[pipeline] 生成順の更新に失敗", e);
+      }
+    }
     return {
       status: report.passed ? articleStatus : "failed",
       message: `「${theme.title}」を${
@@ -783,6 +1193,7 @@ export async function runGenerationPipeline(opts?: {
       }しました`,
       articleId,
       slug,
+      qualityPassed: report.passed,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

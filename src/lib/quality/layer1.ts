@@ -1,4 +1,5 @@
 import { detectNumbers } from "@/lib/number-detection";
+import { stripTrailingIndustrySource } from "@/lib/generation/industry-page";
 import type { CheckResult, QualityInput, QualityThresholds } from "@/lib/quality/types";
 
 function charCount(body: string): number {
@@ -29,6 +30,16 @@ async function isLinkAlive(url: string): Promise<boolean> {
   }
 }
 
+export function findAiWorkTextHits(body: string, patterns: string[]): string[] {
+  const paragraphs = body
+    .split(/\n+/)
+    .map((p) => p.replace(/^#+\s*/, "").trim())
+    .filter(Boolean);
+  return patterns.filter((pattern) =>
+    paragraphs.some((p) => p.startsWith(pattern)),
+  );
+}
+
 // 第1層：機械判定（決定論的）。要件定義書 6.1。
 export async function runLayer1(
   input: QualityInput,
@@ -36,10 +47,14 @@ export async function runLayer1(
 ): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
   const on = (key: string) => thr.enabled[key] !== false;
+  const bodyForNumericChecks =
+    input.articleGoal === "industry"
+      ? stripTrailingIndustrySource(input.body)
+      : input.body;
 
   // 数値表現の混入（最優先）
   if (on("number_detection")) {
-    const hits = detectNumbers(input.body).filter(
+    const hits = detectNumbers(bodyForNumericChecks).filter(
       (h) => !thr.numberExclusions.some((ex) => h.matched.includes(ex)),
     );
     results.push({
@@ -55,7 +70,7 @@ export async function runLayer1(
 
   // 文字数
   if (on("char_count")) {
-    const n = charCount(input.body);
+    const n = charCount(bodyForNumericChecks);
     const passed = n >= thr.minChar && n <= thr.maxChar;
     results.push({
       layer: 1,
@@ -134,7 +149,7 @@ export async function runLayer1(
 
   // リンク死活
   if (on("link_alive")) {
-    const urls = extractUrls(input.body).slice(0, 10);
+    const urls = extractUrls(bodyForNumericChecks).slice(0, 10);
     if (urls.length === 0) {
       results.push({ layer: 1, checkItem: "リンク死活", passed: true, detail: "リンクなし" });
     } else {
@@ -152,12 +167,71 @@ export async function runLayer1(
   // 出典URL（型Cのみ）
   if (on("source_url") && input.articleType === "C") {
     const hasSource =
-      input.sourceUrls.length > 0 || extractUrls(input.body).length > 0;
+      input.sourceUrls.length > 0 || extractUrls(bodyForNumericChecks).length > 0;
     results.push({
       layer: 1,
       checkItem: "出典URL",
       passed: hasSource,
       detail: hasSource ? "出典あり" : "型Cですが出典URLがありません",
+    });
+  }
+
+  // AIの作業文（段落冒頭のみ）
+  if (on("ai_work_text")) {
+    const found = findAiWorkTextHits(input.body, thr.aiWorkTextPatterns);
+    results.push({
+      layer: 1,
+      checkItem: "AI作業文",
+      passed: found.length === 0,
+      detail: found.length === 0 ? "なし" : `検出：${found.join(" / ")}`,
+    });
+  }
+
+  // 同じ見出しの重複
+  if (on("duplicate_heading")) {
+    const headings = input.body
+      .split(/\r?\n/)
+      .map((l) => /^(#{2,3})\s+(.*)$/.exec(l.trim()))
+      .filter((m): m is RegExpExecArray => Boolean(m))
+      .map((m) => m[2].replace(/\*\*/g, "").trim())
+      .filter(Boolean);
+    const seen = new Set<string>();
+    const dups: string[] = [];
+    for (const h of headings) {
+      if (seen.has(h)) dups.push(h);
+      else seen.add(h);
+    }
+    results.push({
+      layer: 1,
+      checkItem: "見出し重複",
+      passed: dups.length === 0,
+      detail: dups.length === 0 ? "重複なし" : `重複：${[...new Set(dups)].join(" / ")}`,
+    });
+  }
+
+  // 業界記事はプログラムが付けた出典行が必須
+  if (input.articleGoal === "industry") {
+    const url = input.sourceUrls[0] ?? "";
+    const sourceDate = input.sourceDate ?? "";
+    const dateJa = sourceDate
+      ? sourceDate.replace(
+          /^(\d{4})-(\d{2})-(\d{2})$/,
+          (_, y, m, d) => `${y}年${Number(m)}月${Number(d)}日`,
+        )
+      : "";
+    const hasLine =
+      input.body.includes("出典：国土交通省ウェブサイト") &&
+      input.body.includes("をもとに解体ナレッジ編集部が作成") &&
+      Boolean(url) &&
+      input.body.includes(url) &&
+      Boolean(sourceDate) &&
+      (input.body.includes(sourceDate) ||
+        (dateJa !== "" && input.body.includes(dateJa)));
+    results.push({
+      layer: 1,
+      checkItem: "業界出典",
+      passed: hasLine,
+      detail: hasLine ? "出典行あり" : "プログラムで付ける出典行がありません",
     });
   }
 
