@@ -90,7 +90,7 @@ export function SettingsForm({ initial }: { initial?: GenerationSettings }) {
       { key: "generation_interval_days", value: String(s.generationIntervalDays) },
       { key: "articles_per_day", value: String(s.articlesPerDay) },
       { key: "generation_goal_sequence", value: s.generationGoalSequence },
-      { key: "auto_publish_enabled", value: "false" },
+      { key: "auto_publish_enabled", value: String(s.autoPublishEnabled) },
       { key: "min_char_count", value: String(s.minCharCount) },
       { key: "max_char_count", value: String(s.maxCharCount) },
       { key: "writing_style", value: s.writingStyle },
@@ -150,8 +150,11 @@ export function SettingsForm({ initial }: { initial?: GenerationSettings }) {
 
       <div className="mt-6 space-y-5">
         <Section title="自動生成の制御">
-          <Row label="完全自動公開" hint="OFF固定。生成した記事はすべて下書きにし、人が確認して公開します">
-            <span className="text-sm font-bold text-slate-600">OFF</span>
+          <Row
+            label="合格記事の自動公開"
+            hint="ONにすると、定時生成で品質チェックに合格した記事をすぐに公開します（業界の記事を除く）。不合格・業界・手動生成の記事と、これまでの下書きは公開しません。OFFではすべて下書きにします"
+          >
+            <Toggle checked={s.autoPublishEnabled} onChange={(v) => set("autoPublishEnabled", v)} />
           </Row>
           <Row
             label="生成順"

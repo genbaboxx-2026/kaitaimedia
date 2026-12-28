@@ -2,15 +2,19 @@ import { ArticleTable } from "@/components/admin/article-table";
 import { AutoPublishToggle } from "@/components/admin/auto-publish-toggle";
 import { GenerateArticleButton } from "@/components/admin/generate-article-button";
 import { fetchAdminArticles } from "@/lib/admin/fetch-articles";
-import { fetchPendingThemes } from "@/lib/admin/fetch-generation";
+import {
+  fetchGenerationSettings,
+  fetchPendingThemes,
+} from "@/lib/admin/fetch-generation";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminArticlesPage() {
-  const [articles, pendingThemes] = await Promise.all([
+  const [articles, pendingThemes, settings] = await Promise.all([
     // 確認待ち画面：公開済みは別タブなので除外して軽くする
     fetchAdminArticles({ status: "neq.published" }),
     fetchPendingThemes(),
+    fetchGenerationSettings(),
   ]);
 
   return (
@@ -26,9 +30,11 @@ export default async function AdminArticlesPage() {
         </div>
         <div className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:items-end">
           <div className="text-right">
-            <AutoPublishToggle />
+            <AutoPublishToggle enabled={settings.autoPublishEnabled} />
             <p className="mt-1 text-xs text-slate-400">
-              生成した記事はすべて下書きです。確認してから公開します。
+              {settings.autoPublishEnabled
+                ? "定時生成の合格記事は自動で公開します。業界・不合格・手動生成の記事は下書きになります。"
+                : "生成した記事はすべて下書きです。確認してから公開します。"}
             </p>
           </div>
           <GenerateArticleButton pendingThemes={pendingThemes ?? []} />

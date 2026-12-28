@@ -421,7 +421,7 @@ export function ArticleTable({
             )}
             {isReview && items.length > 0 && (
               <p className="mt-1 text-xs text-navy-700 md:text-slate-500">
-                番号＝公開される順番（上から）。完全自動公開ONのときは、この順に自動で公開されていきます。
+                番号＝作成した順番（上から）。ここにある記事は自動では公開されません。確認してから公開してください。
               </p>
             )}
 

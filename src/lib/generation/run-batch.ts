@@ -12,8 +12,8 @@ export interface RunBatchOptions {
   force?: boolean;
   /** 管理画面で指定したテーマ */
   manualTheme?: ManualThemeInput;
-  /** true なら自動公開設定に関係なく下書きにする */
-  forceDraft?: boolean;
+  /** 定時生成のときだけ true。省略時（手動生成）は必ず下書きにする */
+  scheduled?: boolean;
 }
 
 export interface RunBatchResult {
@@ -49,7 +49,7 @@ export async function runGenerationBatch(
   for (let i = 0; i < perDay; i++) {
     const result = await runGenerationPipeline({
       force: opts.force,
-      forceDraft: opts.forceDraft,
+      scheduled: opts.scheduled,
       manualTheme: opts.manualTheme,
     });
     results.push(result);
