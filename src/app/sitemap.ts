@@ -1,18 +1,13 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL } from "@/lib/site-url";
-import {
-  getCategories,
-  getAllArticles,
-  getNewsSitemapEntries,
-} from "@/lib/site-data";
+import { getCategories, getAllArticles } from "@/lib/site-data";
 
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [categories, articles, news] = await Promise.all([
+  const [categories, articles] = await Promise.all([
     getCategories(),
     getAllArticles(),
-    getNewsSitemapEntries(200),
   ]);
 
   const staticPaths: {
@@ -49,17 +44,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  const newsEntries: MetadataRoute.Sitemap = news.map((n) => ({
-    url: `${SITE_URL}/news/${n.id}`,
-    lastModified: new Date(n.lastModified),
-    changeFrequency: "daily",
-    priority: 0.65,
-  }));
-
-  return [
-    ...staticEntries,
-    ...categoryEntries,
-    ...articleEntries,
-    ...newsEntries,
-  ];
+  return [...staticEntries, ...categoryEntries, ...articleEntries];
 }

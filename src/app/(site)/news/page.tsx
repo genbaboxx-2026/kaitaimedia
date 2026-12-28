@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     "国土交通省の報道発表のうち、解体・建設に関する見出しを紹介しています。詳細ページから国土交通省ウェブサイトを確認できます。",
   alternates: { canonical: `${SITE_URL}/news` },
   openGraph: {
-    title: "解体ナレッジ | ニュース",
+    title: "ニュース | 解体ナレッジ",
     description:
       "国土交通省の報道発表のうち、解体・建設に関する見出しを紹介しています。詳細ページから国土交通省ウェブサイトを確認できます。",
     url: `${SITE_URL}/news`,

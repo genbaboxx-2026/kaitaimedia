@@ -26,9 +26,22 @@ import {
 } from "@/lib/news/publish";
 
 // 公開サイトのデータ層。
-// Supabase（service_role, REST）から公開記事を取得し、未接続・空・失敗時はダミーへフォールバックする。
+// Supabase（service_role, REST）から公開記事を取得する。
+// DB接続があるときは、該当なしをダミー記事で埋めない。取得失敗は投げて ISR の前回正常ページを残す。
 
 export const REVALIDATE = 300; // ISR: 5分
+
+function hasDb(): boolean {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY,
+  );
+}
+
+function failOrDummy<T>(rows: T[] | null, dummy: T[], label: string): T[] {
+  if (rows) return rows;
+  if (hasDb()) throw new Error(`${label}の取得に失敗しました`);
+  return dummy;
+}
 
 interface CategoryRow {
   slug: string;
@@ -49,6 +62,8 @@ export async function getCategories(): Promise<Category[]> {
       description: r.description ?? "",
     }));
   }
+  if (rows) return [];
+  if (hasDb()) throw new Error("カテゴリーの取得に失敗しました");
   return CATEGORIES;
 }
 
@@ -124,7 +139,8 @@ export async function getLatestArticles(limit?: number): Promise<Article[]> {
   const rows = await fetchPublished(
     `order=published_at.desc.nullslast,created_at.desc,id.asc${limit ? `&limit=${limit}` : ""}`,
   );
-  if (rows && rows.length > 0) return rows;
+  if (rows) return rows;
+  if (hasDb()) throw new Error("新着記事の取得に失敗しました");
   const list = ALL_ARTICLES_NEWEST;
   return limit ? list.slice(0, limit) : list;
 }
@@ -133,8 +149,7 @@ export async function getAllArticles(): Promise<Article[]> {
   const rows = await fetchPublished(
     "order=published_at.desc.nullslast,created_at.desc,id.asc",
   );
-  if (rows && rows.length > 0) return rows;
-  return ALL_ARTICLES_NEWEST;
+  return failOrDummy(rows, ALL_ARTICLES_NEWEST, "記事一覧");
 }
 
 // PICK UP（制度・法改正＝記事型C を新着順で）
@@ -143,6 +158,7 @@ export async function getPickupArticles(limit = 4): Promise<Article[]> {
     `article_type=eq.C&order=published_at.desc.nullslast&limit=${limit}`,
   );
   if (rows) return rows;
+  if (hasDb()) throw new Error("ピックアップ記事の取得に失敗しました");
   return ALL_ARTICLES_NEWEST.filter((a) => a.articleType === "C").slice(0, limit);
 }
 
@@ -152,6 +168,8 @@ export async function getRankingArticles(limit = 5): Promise<Article[]> {
     `order=view_count.desc.nullslast,published_at.desc.nullslast&limit=${limit}`,
   );
   if (rows && rows.length > 0) return rows;
+  if (rows) return [];
+  if (hasDb()) throw new Error("ランキング記事の取得に失敗しました");
   // view_count 列が無い/未接続 → 新着で代替
   return getLatestArticles(limit);
 }
@@ -161,6 +179,8 @@ export async function getArticleBySlug(
 ): Promise<Article | undefined> {
   const rows = await fetchPublished(`slug=eq.${slug}&limit=1`);
   if (rows && rows.length > 0) return rows[0];
+  if (rows) return undefined;
+  if (hasDb()) throw new Error("記事の取得に失敗しました");
   return dummyGetArticleBySlug(slug);
 }
 
@@ -182,10 +202,12 @@ export async function getArticlesByCategory(slug: string): Promise<Article[]> {
         .map(mapArticle)
         .filter((a) => a.categorySlug === slug);
     }
+    if (hasDb()) throw new Error("カテゴリー記事の取得に失敗しました");
   }
 
   // DB未接続時のみダミー。空カテゴリは空配列のまま（他カテゴリ記事を混ぜない）
-  if (cats === null) return dummyGetArticlesByCategory(slug);
+  if (cats === null && !hasDb()) return dummyGetArticlesByCategory(slug);
+  if (cats === null && hasDb()) throw new Error("カテゴリーの取得に失敗しました");
   return [];
 }
 
@@ -238,6 +260,7 @@ export async function getRelatedArticles(
   }
 
   if (out.length > 0) return out.slice(0, limit);
+  if (hasDb()) return [];
   return dummyGetRelatedArticles(article).slice(0, limit);
 }
 
@@ -273,7 +296,8 @@ export async function getAllArticleSlugs(): Promise<string[]> {
     "articles?select=slug&status=eq.published&order=slug.asc",
     REVALIDATE,
   );
-  if (rows && rows.length > 0) return rows.map((r) => r.slug);
+  if (rows) return rows.map((r) => r.slug);
+  if (hasDb()) throw new Error("記事スラッグの取得に失敗しました");
   return ARTICLES.map((a) => a.slug);
 }
 

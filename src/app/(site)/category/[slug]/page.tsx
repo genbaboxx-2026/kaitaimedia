@@ -38,7 +38,7 @@ export async function generateMetadata({
     description,
     alternates: { canonical: url },
     openGraph: {
-      title: `解体ナレッジ | ${title}`,
+      title: `${title} | 解体ナレッジ`,
       description,
       url,
     },

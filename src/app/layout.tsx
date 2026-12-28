@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
     default: "解体ナレッジ",
-    template: "解体ナレッジ | %s",
+    template: "%s | 解体ナレッジ",
   },
   description: SITE_DESCRIPTION,
   icons: {

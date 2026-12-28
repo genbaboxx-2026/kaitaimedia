@@ -6,7 +6,7 @@ import { SITE_URL } from "@/lib/site-url";
 export const SITE_DESCRIPTION =
   "解体業界の実務者向け専門メディア。見積もり・原価管理・工程・産廃・法改正など、解体企業の判断に役立つ情報を発信します。";
 
-/** ページ名だけを返す（ルートの title.template で「解体ナレッジ | …」になる） */
+/** ページ名だけを返す（ルートの title.template で「… | 解体ナレッジ」になる） */
 export function stripBrandFromTitle(raw: string): string {
   return raw
     .replace(/\s*[|\-–—]\s*GENBA\s*BOXX\s*$/i, "")
@@ -16,10 +16,10 @@ export function stripBrandFromTitle(raw: string): string {
     .trim();
 }
 
-/** 「解体ナレッジ | ページ名」。トップはサイト名のみ */
+/** 「ページ名 | 解体ナレッジ」。トップはサイト名のみ */
 export function brandedTitle(pageName?: string | null): string {
   const bare = pageName ? stripBrandFromTitle(pageName) : "";
-  return bare ? `${SITE_NAME} | ${bare}` : SITE_NAME;
+  return bare ? `${bare} | ${SITE_NAME}` : SITE_NAME;
 }
 
 /** SEO用：表示タイトル・説明の解決（ブランド名は template 側で付与） */

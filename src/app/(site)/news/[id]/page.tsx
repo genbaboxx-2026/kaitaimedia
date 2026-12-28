@@ -27,7 +27,7 @@ export async function generateMetadata({
     alternates: { canonical: url },
     openGraph: {
       type: "article",
-      title: `解体ナレッジ | ${item.title}`,
+      title: `${item.title} | 解体ナレッジ`,
       description,
       url,
       siteName: "解体ナレッジ",
@@ -36,7 +36,7 @@ export async function generateMetadata({
     },
     twitter: {
       card: "summary",
-      title: `解体ナレッジ | ${item.title}`,
+      title: `${item.title} | 解体ナレッジ`,
       description,
     },
   };

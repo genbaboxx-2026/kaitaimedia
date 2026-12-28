@@ -48,14 +48,14 @@ export async function generateMetadata({
     : undefined;
 
   return {
-    // template: 「解体ナレッジ | %s」
+    // template: 「%s | 解体ナレッジ」
     title: bareTitle,
     description,
     keywords: article.tags,
     alternates: { canonical: url },
     openGraph: {
       type: "article",
-      title: `解体ナレッジ | ${bareTitle}`,
+      title: `${bareTitle} | 解体ナレッジ`,
       description,
       url,
       siteName: "解体ナレッジ",
@@ -68,7 +68,7 @@ export async function generateMetadata({
     },
     twitter: {
       card: "summary_large_image",
-      title: `解体ナレッジ | ${bareTitle}`,
+      title: `${bareTitle} | 解体ナレッジ`,
       description,
       images: article.imageUrl ? [article.imageUrl] : undefined,
     },
