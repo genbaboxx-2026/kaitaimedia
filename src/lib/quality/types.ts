@@ -28,6 +28,8 @@ export interface CheckResult {
 export interface QualityThresholds {
   minChar: number;
   maxChar: number;
+  industryMinChar: number;
+  industryMaxChar: number;
   seoTitleMax: number;
   metaDescMax: number;
   titleSim: number;

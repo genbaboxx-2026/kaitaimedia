@@ -146,10 +146,15 @@ export async function runScheduledGeneration(
       for (const r of batch.results) {
         if (r.skipToNextGoal) {
           try {
-            const { advanceGoalCursor } = await import(
-              "@/lib/generation/goal-sequence"
+            const { shouldAdvanceGoalCursor } = await import(
+              "@/lib/generation/queue-select"
             );
-            await advanceGoalCursor();
+            if (shouldAdvanceGoalCursor({ skipToNextGoal: true })) {
+              const { advanceGoalCursor } = await import(
+                "@/lib/generation/goal-sequence"
+              );
+              await advanceGoalCursor();
+            }
           } catch (e) {
             console.error("[schedule] 生成順の更新に失敗", e);
           }

@@ -29,12 +29,24 @@ import {
 } from "@/lib/article-goal";
 import { isBlockedTheme } from "@/lib/generation/theme-policy";
 import { stripBrandFromTitle } from "@/lib/seo";
-import { findDuplicateSubject } from "@/lib/generation/subject-duplicate";
+import { judgeSubjectDuplicate } from "@/lib/generation/ai-duplicate";
+import { loadExistingArticleRefs } from "@/lib/generation/existing-articles";
 import {
   formatIndustryMaterialBlock,
   pickIndustryMaterial,
   type IndustryMaterial,
 } from "@/lib/generation/industry-materials";
+import { generateIndustryTitle } from "@/lib/generation/industry-title";
+import {
+  appendIndustrySource,
+  formatIndustrySourceLine,
+} from "@/lib/generation/industry-page";
+import {
+  blockedThemeReason,
+  duplicateThemeReason,
+  queuedThemesForGoal,
+  shouldAdvanceGoalCursor,
+} from "@/lib/generation/queue-select";
 import {
   advanceGoalCursor,
   loadGoalCursor,
@@ -68,6 +80,8 @@ export interface PipelineResult {
   slug?: string;
   /** 業界材料なしなど、生成せず次の目的へ進めてよいとき */
   skipToNextGoal?: boolean;
+  /** 品質チェックに合格したときだけ true */
+  qualityPassed?: boolean;
 }
 
 /** 管理画面からの手動指定テーマ */
@@ -129,27 +143,46 @@ async function selectQueuedThemeRows(): Promise<QueuedThemeRow[]> {
   );
 }
 
-// 手動で追加された未生成テーマがあれば、それを優先して1件取り出す（無ければ null）。
-// 法令・補助金手続きなどブロック対象は excluded にしてスキップする。
+async function excludeQueuedTheme(id: string, reason: string): Promise<void> {
+  console.warn(`[pipeline] テーマを除外: ${reason}`);
+  await restUpdate(`themes?id=eq.${encodeURIComponent(id)}`, {
+    status: "excluded",
+    note: reason,
+  });
+}
+
+async function judgeThemeDuplicate(
+  title: string,
+  keyword: string,
+  excludeThemeId?: string | null,
+): Promise<{ duplicate: boolean; matchedTitle: string; reason: string }> {
+  const existing = await loadExistingArticleRefs(excludeThemeId);
+  return judgeSubjectDuplicate({ title, keyword, existing });
+}
+
+// その回の型と一致する登録テーマだけを見る。対象外・重複は除外して次を試す。
 async function selectQueuedTheme(
   preferredGoal?: ArticleGoal | null,
 ): Promise<ThemeRow | null> {
   const rows = await selectQueuedThemeRows();
-  const ordered = preferredGoal
-    ? [
-        ...rows.filter((t) => parseArticleGoal(t.article_goal) === preferredGoal),
-        ...rows.filter((t) => parseArticleGoal(t.article_goal) !== preferredGoal),
-      ]
-    : rows;
+  const ordered = preferredGoal ? queuedThemesForGoal(rows, preferredGoal) : rows;
   for (const t of ordered) {
     const slug = t.category?.slug ?? null;
-    if (isBlockedTheme(t.title, slug)) {
-      console.warn(
-        `[pipeline] 方針外テーマを除外: ${t.title} (category=${slug ?? "?"})`,
+    const blocked = blockedThemeReason(t.title, slug);
+    if (blocked) {
+      await excludeQueuedTheme(t.id, blocked);
+      continue;
+    }
+    const judged = await judgeThemeDuplicate(
+      t.title,
+      t.target_keyword ?? "",
+      t.id,
+    );
+    if (judged.duplicate) {
+      await excludeQueuedTheme(
+        t.id,
+        duplicateThemeReason(judged.matchedTitle || judged.reason || "既存記事"),
       );
-      await restUpdate(`themes?id=eq.${encodeURIComponent(t.id)}`, {
-        status: "excluded",
-      });
       continue;
     }
     return toThemeRow(t);
@@ -170,30 +203,12 @@ async function selectThemeById(id: string): Promise<ThemeRow | null> {
     ));
   const t = rows?.[0];
   if (!t) return null;
-  if (isBlockedTheme(t.title, t.category?.slug ?? null)) {
-    await restUpdate(`themes?id=eq.${encodeURIComponent(t.id)}`, {
-      status: "excluded",
-    });
+  const blocked = blockedThemeReason(t.title, t.category?.slug ?? null);
+  if (blocked) {
+    await excludeQueuedTheme(t.id, blocked);
     return null;
   }
   return toThemeRow(t);
-}
-
-// トピックをその場生成：AIに数件提案させ、既存記事と重複しない最初の1件を採用する。
-async function existingTitles(excludeThemeId?: string | null): Promise<string[]> {
-  const [articles, themes] = await Promise.all([
-    restSelect<{ title: string }>("articles?select=title&order=id.asc", 0),
-    restSelect<{ id: string; title: string }>(
-      "themes?select=id,title&order=id.asc",
-      0,
-    ),
-  ]);
-  return [
-    ...(articles ?? []).map((r) => r.title),
-    ...(themes ?? [])
-      .filter((r) => !excludeThemeId || r.id !== excludeThemeId)
-      .map((r) => r.title),
-  ].filter(Boolean);
 }
 
 async function generateTopic(
@@ -207,14 +222,16 @@ async function generateTopic(
     0,
   );
   const bySlug = new Map((cats ?? []).map((c) => [c.slug, c]));
-  const titles = await existingTitles();
-
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const { themes } = await suggestThemes(5, instruction, goal);
     for (const s of themes) {
       if (!s?.title) continue;
       if (isBlockedTheme(s.title, s.categorySlug)) continue;
-      if (findDuplicateSubject(s.title, titles)) continue;
+      const judged = await judgeThemeDuplicate(
+        s.title,
+        s.targetKeyword ?? "",
+      );
+      if (judged.duplicate) continue;
       if (await isDuplicateTheme(s.title, titleSim)) continue;
       const cat = bySlug.get(s.categorySlug) ?? cats?.[0];
       return {
@@ -354,8 +371,8 @@ export async function runGenerationPipeline(opts?: {
   const keepFailed = getBool(settings, "keep_failed_as_draft", true);
   const bodyMaxTokens = premium ? 32000 : 12000;
   // 文字数は管理画面と同じ設定を使う（プレミアムも共通化）
-  const bodyMinChars = getNumber(settings, "min_char_count", 3500);
-  const bodyMaxChars = getNumber(settings, "max_char_count", 5000);
+  let bodyMinChars = getNumber(settings, "min_char_count", 3500);
+  let bodyMaxChars = getNumber(settings, "max_char_count", 5000);
 
   // 1記事あたりのコスト上限（USD）。0 は無効。超過でその記事を中断。
   const perArticleCostLimit = getNumber(settings, "per_article_cost_limit_usd", 3);
@@ -387,78 +404,92 @@ export async function runGenerationPipeline(opts?: {
   const cursor = await loadGoalCursor();
   const currentGoal = cursor.current;
   let theme: ThemeRow | null;
-  if (opts?.manualTheme) {
-    theme = await resolveManualTheme(opts.manualTheme, instruction, titleSim);
-    if (!theme) {
-      const mode = opts.manualTheme.mode ?? "queue_top";
-      if (mode === "queue_top") {
+  try {
+    if (opts?.manualTheme) {
+      theme = await resolveManualTheme(opts.manualTheme, instruction, titleSim);
+      if (!theme) {
+        const mode = opts.manualTheme.mode ?? "queue_top";
+        if (mode === "queue_top") {
+          return {
+            status: "skipped",
+            message:
+              "待ち行列にテーマがありません。生成条件でテーマを追加するか、手入力で生成してください。",
+          };
+        }
+        if (mode === "theme_id") {
+          return {
+            status: "skipped",
+            message: "指定のテーマが見つかりません（削除済み／生成済みの可能性）。",
+          };
+        }
         return {
           status: "skipped",
-          message:
-            "待ち行列にテーマがありません。生成条件でテーマを追加するか、手入力で生成してください。",
+          message: "重複しない新しいトピックを生成できませんでした",
         };
       }
-      if (mode === "theme_id") {
+    } else {
+      theme = await selectQueuedTheme(currentGoal);
+      if (!theme && currentGoal === "industry") {
+        const material = await pickIndustryMaterial();
+        if (!material) {
+          return {
+            status: "skipped",
+            skipToNextGoal: true,
+            message:
+              "業界記事に使える国土交通省の発表がありません。次の型へ進みます。",
+          };
+        }
+        const industryTitle = await generateIndustryTitle({
+          announcementTitle: material.title,
+          body: material.body,
+        });
+        const cats = await restSelect<{ id: string; slug: string; name: string }>(
+          "categories?select=id,slug,name&slug=eq.industry&limit=1",
+          0,
+        );
+        const cat = cats?.[0];
+        theme = {
+          id: null,
+          title: industryTitle,
+          category_id: cat?.id ?? null,
+          target_keyword: "",
+          article_type: "C",
+          article_goal: "industry",
+          category: cat ? { name: cat.name, slug: cat.slug } : { name: "業界動向", slug: "industry" },
+          industryMaterial: material,
+        };
+      }
+      if (!theme) {
+        try {
+          theme = await generateTopic(instruction, titleSim, currentGoal);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          if (msg.includes("重複判定") || msg.includes("JSON")) throw e;
+          await notifySlack(`記事生成：テーマ提案に失敗したため中断しました。${msg}`);
+          return {
+            status: "skipped",
+            message: `テーマ提案に失敗したため生成を中断しました（${msg}）`,
+          };
+        }
+      }
+      if (!theme) {
+        await notifySlack(
+          "記事生成：重複しないトピックを生成できませんでした（既存記事が多い可能性）。",
+        );
         return {
           status: "skipped",
-          message: "指定のテーマが見つかりません（削除済み／生成済みの可能性）。",
+          message: "重複しない新しいトピックを生成できませんでした",
         };
       }
-      return {
-        status: "skipped",
-        message: "重複しない新しいトピックを生成できませんでした",
-      };
+      if (!theme.article_goal) theme.article_goal = currentGoal;
     }
-  } else {
-    theme = await selectQueuedTheme(currentGoal);
-    if (!theme && currentGoal === "industry") {
-      const material = await pickIndustryMaterial();
-      if (!material) {
-        return {
-          status: "skipped",
-          skipToNextGoal: true,
-          message:
-            "業界記事に使える国土交通省の発表がありません。次の型へ進みます。",
-        };
-      }
-      const cats = await restSelect<{ id: string; slug: string; name: string }>(
-        "categories?select=id,slug,name&slug=eq.industry&limit=1",
-        0,
-      );
-      const cat = cats?.[0];
-      theme = {
-        id: null,
-        title: material.title,
-        category_id: cat?.id ?? null,
-        target_keyword: "",
-        article_type: "C",
-        article_goal: "industry",
-        category: cat ? { name: cat.name, slug: cat.slug } : { name: "業界動向", slug: "industry" },
-        industryMaterial: material,
-      };
-    }
-    if (!theme) {
-      try {
-        theme = await generateTopic(instruction, titleSim, currentGoal);
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        await notifySlack(`記事生成：テーマ提案に失敗したため中断しました。${msg}`);
-        return {
-          status: "skipped",
-          message: `テーマ提案に失敗したため生成を中断しました（${msg}）`,
-        };
-      }
-    }
-    if (!theme) {
-      await notifySlack(
-        "記事生成：重複しないトピックを生成できませんでした（既存記事が多い可能性）。",
-      );
-      return {
-        status: "skipped",
-        message: "重複しない新しいトピックを生成できませんでした",
-      };
-    }
-    if (!theme.article_goal) theme.article_goal = currentGoal;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await notifySlack(`記事生成：テーマ決定または重複判定に失敗したため中断しました。${msg}`);
+    return {
+      status: "skipped",
+      message: `テーマ決定または重複判定に失敗したため生成を中断しました（${msg}）`,
+    };
   }
 
   if (theme && isBlockedTheme(theme.title, theme.category?.slug ?? null)) {
@@ -467,15 +498,36 @@ export async function runGenerationPipeline(opts?: {
       message: "法令・アスベスト関連のため自動生成しません",
     };
   }
-  const dup = findDuplicateSubject(
-    theme.title,
-    await existingTitles(theme.id),
-  );
-  if (dup) {
+  try {
+    const judged = await judgeThemeDuplicate(
+      theme.title,
+      theme.target_keyword ?? "",
+      theme.id,
+    );
+    if (judged.duplicate) {
+      if (theme.id) {
+        await excludeQueuedTheme(
+          theme.id,
+          duplicateThemeReason(judged.matchedTitle || judged.reason || "既存記事"),
+        );
+      }
+      return {
+        status: "skipped",
+        message: `対象・作業・目的が既存と重なるため生成しません（${judged.matchedTitle || judged.reason}）`,
+      };
+    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await notifySlack(`記事生成：重複判定に失敗したため中断しました。${msg}`);
     return {
       status: "skipped",
-      message: `対象・作業・目的が既存と重なるため生成しません（${dup}）`,
+      message: `重複判定に失敗したため生成を中断しました（${msg}）`,
     };
+  }
+
+  if (theme.article_goal === "industry" || currentGoal === "industry") {
+    bodyMinChars = getNumber(settings, "industry_min_char_count", 800);
+    bodyMaxChars = getNumber(settings, "industry_max_char_count", 1500);
   }
 
   const categoryName = theme.category?.name ?? "";
@@ -603,6 +655,16 @@ export async function runGenerationPipeline(opts?: {
     });
     track(bodyRes);
     let body = bodyRes.text;
+    if (theme.industryMaterial) {
+      body = appendIndustrySource(
+        body,
+        formatIndustrySourceLine({
+          title: theme.industryMaterial.title,
+          publishedAt: theme.industryMaterial.publishedAt,
+          url: theme.industryMaterial.url,
+        }),
+      );
+    }
     const firstDraft = body;
 
     // 6. SEO生成
@@ -704,6 +766,16 @@ export async function runGenerationPipeline(opts?: {
       });
       track(fixRes);
       body = fixRes.text;
+      if (theme.industryMaterial) {
+        body = appendIndustrySource(
+          body,
+          formatIndustrySourceLine({
+            title: theme.industryMaterial.title,
+            publishedAt: theme.industryMaterial.publishedAt,
+            url: theme.industryMaterial.url,
+          }),
+        );
+      }
       report = await runQualityChecks(
         {
           title: theme.title,
@@ -955,7 +1027,10 @@ export async function runGenerationPipeline(opts?: {
         report.passed ? "" : `／不合格項目：${report.failedItems.join("、")}`
       }`,
     );
-    if (!opts?.manualTheme) {
+    if (
+      !opts?.manualTheme &&
+      shouldAdvanceGoalCursor({ qualityPassed: report.passed })
+    ) {
       try {
         await advanceGoalCursor();
       } catch (e) {
@@ -969,6 +1044,7 @@ export async function runGenerationPipeline(opts?: {
       }しました`,
       articleId,
       slug,
+      qualityPassed: report.passed,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

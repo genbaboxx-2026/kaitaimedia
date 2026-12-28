@@ -93,7 +93,9 @@ export type PromptStep =
   | "quality"
   | "news_editorial"
   | "sns_trends"
-  | "ninkuboxx_diag";
+  | "ninkuboxx_diag"
+  | "duplicate_check"
+  | "industry_title";
 
 export const PROMPT_STEP_LABEL: Record<PromptStep, string> = {
   structure: "構成生成",
@@ -104,6 +106,8 @@ export const PROMPT_STEP_LABEL: Record<PromptStep, string> = {
   news_editorial: "ニュース自社解説",
   sns_trends: "SNSトレンド取得",
   ninkuboxx_diag: "NiNKU BOXX組織診断",
+  duplicate_check: "重複判定",
+  industry_title: "業界記事の題名",
 };
 
 export interface PromptVersion {
@@ -232,6 +236,34 @@ export const PROMPTS: PromptStepData[] = [
         createdAt: "2026-08-05",
         content:
           "NiNKU BOXX組織診断のフィードバックを5文で書く。スコア: {{scores}} / 回答: {{answers_summary}} / 総合: {{overall_label}}",
+      },
+    ],
+  },
+  {
+    step: "duplicate_check",
+    variables: ["{{title}}", "{{keyword}}", "{{existing}}"],
+    activeVersion: 1,
+    versions: [
+      {
+        version: 1,
+        note: "対象・作業・目的の重複判定",
+        createdAt: "2026-12-28",
+        content:
+          "新しいテーマの題名とキーワードを既存記事と比べ、対象・作業・目的が同じなら duplicate true。JSONのみ。題名: {{title}} キーワード: {{keyword}} 既存: {{existing}}",
+      },
+    ],
+  },
+  {
+    step: "industry_title",
+    variables: ["{{announcement_title}}", "{{body}}"],
+    activeVersion: 1,
+    versions: [
+      {
+        version: 1,
+        note: "発表内容に合わせた業界記事の題名",
+        createdAt: "2026-12-28",
+        content:
+          "発表の見出しは使わず、本文の内容に合わせて題名を1つJSONで返す。発表見出し: {{announcement_title}} 本文: {{body}}",
       },
     ],
   },

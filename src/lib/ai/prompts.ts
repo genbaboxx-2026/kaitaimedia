@@ -9,7 +9,9 @@ export type PromptStep =
   | "quality"
   | "news_editorial"
   | "sns_trends"
-  | "ninkuboxx_diag";
+  | "ninkuboxx_diag"
+  | "duplicate_check"
+  | "industry_title";
 
 interface PromptRow {
   content: string;

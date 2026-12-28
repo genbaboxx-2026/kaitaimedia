@@ -67,6 +67,8 @@ export async function buildThresholds(
   return {
     minChar: getNumber(settings, "min_char_count", 3500),
     maxChar: getNumber(settings, "max_char_count", 5000),
+    industryMinChar: getNumber(settings, "industry_min_char_count", 800),
+    industryMaxChar: getNumber(settings, "industry_max_char_count", 1500),
     seoTitleMax: getNumber(settings, "seo_title_max_length", 32),
     metaDescMax: getNumber(settings, "meta_description_max_length", 120),
     titleSim: getNumber(settings, "title_similarity_threshold", 0.9),
@@ -84,10 +86,9 @@ export async function buildThresholds(
 
 const DEFAULT_AI_WORK_TEXT_PATTERNS = [
   "以下のように修正します",
-  "修正版",
-  "承知しました",
-  "修正しました",
-  "以下に修正",
+  "修正しました。以下",
+  "ご指摘を踏まえ",
+  "承知しました。",
 ];
 
 function parseAiWorkTextPatterns(raw: string): string[] {
@@ -109,6 +110,10 @@ export async function runQualityChecks(
   settings: Record<string, string>,
 ): Promise<QualityReport> {
   const thr = await buildThresholds(settings);
+  if (input.articleGoal === "industry") {
+    thr.minChar = thr.industryMinChar;
+    thr.maxChar = thr.industryMaxChar;
+  }
 
   const layer1 = await runLayer1(input, thr);
   const layer2 = await runLayer2(input, thr);

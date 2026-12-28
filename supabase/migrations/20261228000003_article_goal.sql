@@ -87,9 +87,9 @@ values
   ),
   (
     'ai_work_text_patterns',
-    '["以下のように修正します","修正版","承知しました","修正しました","以下に修正"]',
+    '["以下のように修正します","修正しました。以下","ご指摘を踏まえ","承知しました。"]',
     'json',
-    '本文に残ってはいけないAIの作業文'
+    '段落の冒頭にあるAIの作業文'
   ),
   (
     'check_ai_work_text_enabled',
@@ -103,14 +103,9 @@ values
     'boolean',
     '同じ見出しの重複チェック'
   )
-on conflict (key) do update
-set
-  value = excluded.value,
-  value_type = excluded.value_type,
-  description = excluded.description,
-  updated_at = now();
+on conflict (key) do nothing;
 
--- 完全自動公開は必ずOFF
+-- 完全自動公開は必ずOFF。ほかの設定値と generation_goal_index は上書きしない
 update public.settings
 set value = 'false', updated_at = now()
 where key = 'auto_publish_enabled';

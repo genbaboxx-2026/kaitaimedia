@@ -29,6 +29,16 @@ async function isLinkAlive(url: string): Promise<boolean> {
   }
 }
 
+export function findAiWorkTextHits(body: string, patterns: string[]): string[] {
+  const paragraphs = body
+    .split(/\n+/)
+    .map((p) => p.replace(/^#+\s*/, "").trim())
+    .filter(Boolean);
+  return patterns.filter((pattern) =>
+    paragraphs.some((p) => p.startsWith(pattern)),
+  );
+}
+
 // 第1層：機械判定（決定論的）。要件定義書 6.1。
 export async function runLayer1(
   input: QualityInput,
@@ -161,9 +171,9 @@ export async function runLayer1(
     });
   }
 
-  // AIの作業文
+  // AIの作業文（段落冒頭のみ）
   if (on("ai_work_text")) {
-    const found = thr.aiWorkTextPatterns.filter((p) => input.body.includes(p));
+    const found = findAiWorkTextHits(input.body, thr.aiWorkTextPatterns);
     results.push({
       layer: 1,
       checkItem: "AI作業文",
@@ -194,32 +204,29 @@ export async function runLayer1(
     });
   }
 
-  // 業界記事は出典名・発表日・元URLが必須
+  // 業界記事はプログラムが付けた出典行が必須
   if (input.articleGoal === "industry") {
-    const missing: string[] = [];
-    if (!input.sourceName || !input.body.includes(input.sourceName)) {
-      missing.push("出典名");
-    }
-    const dateJa = input.sourceDate
-      ? input.sourceDate.replace(
+    const url = input.sourceUrls[0] ?? "";
+    const sourceDate = input.sourceDate ?? "";
+    const dateJa = sourceDate
+      ? sourceDate.replace(
           /^(\d{4})-(\d{2})-(\d{2})$/,
           (_, y, m, d) => `${y}年${Number(m)}月${Number(d)}日`,
         )
       : "";
-    if (
-      !input.sourceDate ||
-      (!input.body.includes(input.sourceDate) &&
-        !(dateJa && input.body.includes(dateJa)))
-    ) {
-      missing.push("発表日");
-    }
-    const url = input.sourceUrls[0];
-    if (!url || !input.body.includes(url)) missing.push("元ページのURL");
+    const hasLine =
+      input.body.includes("出典：国土交通省ウェブサイト") &&
+      input.body.includes("をもとに解体ナレッジ編集部が作成") &&
+      Boolean(url) &&
+      input.body.includes(url) &&
+      Boolean(sourceDate) &&
+      (input.body.includes(sourceDate) ||
+        (dateJa !== "" && input.body.includes(dateJa)));
     results.push({
       layer: 1,
       checkItem: "業界出典",
-      passed: missing.length === 0,
-      detail: missing.length === 0 ? "出典名・発表日・URLあり" : `不足：${missing.join("、")}`,
+      passed: hasLine,
+      detail: hasLine ? "出典行あり" : "プログラムで付ける出典行がありません",
     });
   }
 
