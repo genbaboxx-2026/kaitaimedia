@@ -4,7 +4,7 @@ import { fetchPvTable } from "@/lib/admin/fetch-pv";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPvPage() {
-  const data = await fetchPvTable(30);
+  const data = await fetchPvTable();
 
   return (
     <div className="mx-auto max-w-[1400px]">
@@ -12,7 +12,8 @@ export default async function AdminPvPage() {
         PV表
       </h1>
       <p className="text-sm text-slate-500 md:mt-1">
-        公開記事の日次PVと、BAKUSOQ / NiNKU BOXX バナークリックです。
+        公開記事の日次PV / UU と、BAKUSOQ / NiNKU BOXX
+        バナークリックです。期間は「全て」で過去分を表示できます。
       </p>
       <div className="mt-5">
         {data ? (

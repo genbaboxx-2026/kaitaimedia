@@ -4,11 +4,22 @@ import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { PromoClickRow, PvTableData } from "@/lib/admin/fetch-pv";
 
-const PERIODS = [
-  { days: 7, label: "7日" },
-  { days: 14, label: "14日" },
-  { days: 30, label: "30日" },
-] as const;
+type PeriodKey = 7 | 14 | 30 | 90 | "all";
+type Metric = "pv" | "uu" | "both";
+
+const PERIODS: { key: PeriodKey; label: string }[] = [
+  { key: 7, label: "7日" },
+  { key: 14, label: "14日" },
+  { key: 30, label: "30日" },
+  { key: 90, label: "90日" },
+  { key: "all", label: "全て" },
+];
+
+const METRICS: { key: Metric; label: string }[] = [
+  { key: "pv", label: "PV" },
+  { key: "uu", label: "UU" },
+  { key: "both", label: "PV/UU" },
+];
 
 const CELL =
   "border border-slate-200 px-1.5 py-1 text-xs leading-tight";
@@ -22,6 +33,13 @@ function weekdayLabel(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
   const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   return ["日", "月", "火", "水", "木", "金", "土"][wd] ?? "";
+}
+
+function formatCell(pv: number, uu: number, metric: Metric): string {
+  if (metric === "pv") return pv > 0 ? pv.toLocaleString() : "·";
+  if (metric === "uu") return uu > 0 ? uu.toLocaleString() : "·";
+  if (pv <= 0 && uu <= 0) return "·";
+  return `${pv.toLocaleString()}/${uu.toLocaleString()}`;
 }
 
 function DateHeaders({
@@ -65,52 +83,20 @@ function DateHeaders({
   );
 }
 
-function DailyCells({
-  dates,
-  todayIso,
-  daily,
-  unit,
-}: {
-  dates: string[];
-  todayIso: string;
-  daily: Record<string, number>;
-  unit: string;
-}) {
-  return (
-    <>
-      {dates.map((d) => {
-        const count = daily[d] ?? 0;
-        return (
-          <td
-            key={d}
-            className={`${CELL} text-center tabular-nums ${
-              d === todayIso ? "bg-slate-50/80" : "bg-white"
-            }`}
-            title={`${d}: ${count} ${unit}`}
-          >
-            <span
-              className={
-                count > 0 ? "font-medium text-slate-900" : "text-slate-300"
-              }
-            >
-              {count > 0 ? count.toLocaleString() : "·"}
-            </span>
-          </td>
-        );
-      })}
-    </>
-  );
-}
-
 export function PvTable({ data }: { data: PvTableData }) {
-  const [days, setDays] = useState<(typeof PERIODS)[number]["days"]>(14);
+  const [period, setPeriod] = useState<PeriodKey>(14);
+  const [metric, setMetric] = useState<Metric>("both");
 
-  const dates = useMemo(() => data.dates.slice(-days), [data.dates, days]);
+  const dates = useMemo(() => {
+    if (period === "all") return data.dates;
+    return data.dates.slice(-period);
+  }, [data.dates, period]);
 
   const enriched = useMemo(() => {
     return data.rows.map((row) => {
-      const periodTotal = dates.reduce((s, d) => s + (row.daily[d] ?? 0), 0);
-      return { ...row, periodTotal };
+      const periodPv = dates.reduce((s, d) => s + (row.daily[d] ?? 0), 0);
+      const periodUu = dates.reduce((s, d) => s + (row.dailyUu[d] ?? 0), 0);
+      return { ...row, periodPv, periodUu };
     });
   }, [data.rows, dates]);
 
@@ -122,15 +108,27 @@ export function PvTable({ data }: { data: PvTableData }) {
     });
   }, [data.promoClicks, dates]);
 
-  const periodSum = useMemo(
-    () => enriched.reduce((s, r) => s + r.periodTotal, 0),
+  const periodPvSum = useMemo(
+    () => enriched.reduce((s, r) => s + r.periodPv, 0),
+    [enriched],
+  );
+  const periodUuSum = useMemo(
+    () => enriched.reduce((s, r) => s + r.periodUu, 0),
     [enriched],
   );
 
   const todayIso = data.dates[data.dates.length - 1] ?? "";
-  const todaySum = useMemo(
+  const todayPv = useMemo(
     () =>
       enriched.reduce((s, r) => s + (todayIso ? (r.daily[todayIso] ?? 0) : 0), 0),
+    [enriched, todayIso],
+  );
+  const todayUu = useMemo(
+    () =>
+      enriched.reduce(
+        (s, r) => s + (todayIso ? (r.dailyUu[todayIso] ?? 0) : 0),
+        0,
+      ),
     [enriched, todayIso],
   );
 
@@ -152,17 +150,25 @@ export function PvTable({ data }: { data: PvTableData }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap gap-3 text-sm">
           <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
-            <p className="text-[11px] text-slate-500">期間PV合計</p>
+            <p className="text-[11px] text-slate-500">期間PV</p>
             <p className="font-semibold tabular-nums text-slate-900">
-              {periodSum.toLocaleString()}
+              {periodPvSum.toLocaleString()}
               <span className="ml-1 text-xs font-normal text-slate-500">PV</span>
             </p>
           </div>
           <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
-            <p className="text-[11px] text-slate-500">今日PV</p>
+            <p className="text-[11px] text-slate-500">期間UU</p>
             <p className="font-semibold tabular-nums text-slate-900">
-              {todaySum.toLocaleString()}
-              <span className="ml-1 text-xs font-normal text-slate-500">PV</span>
+              {periodUuSum.toLocaleString()}
+              <span className="ml-1 text-xs font-normal text-slate-500">UU</span>
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <p className="text-[11px] text-slate-500">今日 PV / UU</p>
+            <p className="font-semibold tabular-nums text-slate-900">
+              {todayPv.toLocaleString()}
+              <span className="mx-0.5 text-xs font-normal text-slate-400">/</span>
+              {todayUu.toLocaleString()}
             </p>
           </div>
           <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
@@ -181,30 +187,58 @@ export function PvTable({ data }: { data: PvTableData }) {
           </div>
         </div>
 
-        <div
-          className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5"
-          role="group"
-          aria-label="表示期間"
-        >
-          {PERIODS.map((p) => (
-            <button
-              key={p.days}
-              type="button"
-              onClick={() => setDays(p.days)}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                days === p.days
-                  ? "bg-navy-800 text-white"
-                  : "text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5"
+            role="group"
+            aria-label="表示指標"
+          >
+            {METRICS.map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => setMetric(m.key)}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  metric === m.key
+                    ? "bg-navy-800 text-white"
+                    : "text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <div
+            className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5"
+            role="group"
+            aria-label="表示期間"
+          >
+            {PERIODS.map((p) => (
+              <button
+                key={String(p.key)}
+                type="button"
+                onClick={() => setPeriod(p.key)}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  period === p.key
+                    ? "bg-navy-800 text-white"
+                    : "text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       <section className="space-y-2">
-        <h2 className="text-sm font-bold text-slate-800">記事PV</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-bold text-slate-800">記事PV / UU</h2>
+          <p className="text-xs text-slate-400">
+            データ開始 {data.earliestDate} 〜 {todayIso}
+            {period === "all" ? `（${dates.length}日分）` : null}
+          </p>
+        </div>
         <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white">
           <table className="min-w-full border-collapse text-left text-sm">
             <thead>
@@ -215,14 +249,19 @@ export function PvTable({ data }: { data: PvTableData }) {
                 trailing={
                   <>
                     <th
-                      className={`${CELL} min-w-[48px] bg-slate-50 px-2 text-right font-semibold`}
+                      className={`${CELL} min-w-[52px] bg-slate-50 px-2 text-right font-semibold`}
                     >
-                      期間
+                      期間PV
+                    </th>
+                    <th
+                      className={`${CELL} min-w-[52px] bg-slate-50 px-2 text-right font-semibold`}
+                    >
+                      期間UU
                     </th>
                     <th
                       className={`${CELL} min-w-[48px] bg-slate-50 px-2 text-right font-semibold`}
                     >
-                      累計
+                      累計PV
                     </th>
                   </>
                 }
@@ -242,16 +281,39 @@ export function PvTable({ data }: { data: PvTableData }) {
                       {row.title}
                     </Link>
                   </td>
-                  <DailyCells
-                    dates={dates}
-                    todayIso={todayIso}
-                    daily={row.daily}
-                    unit="PV"
-                  />
+                  {dates.map((d) => {
+                    const pv = row.daily[d] ?? 0;
+                    const uu = row.dailyUu[d] ?? 0;
+                    const text = formatCell(pv, uu, metric);
+                    return (
+                      <td
+                        key={d}
+                        className={`${CELL} text-center tabular-nums ${
+                          d === todayIso ? "bg-slate-50/80" : "bg-white"
+                        }`}
+                        title={`${d}: PV ${pv} / UU ${uu}`}
+                      >
+                        <span
+                          className={
+                            text === "·"
+                              ? "text-slate-300"
+                              : "font-medium text-slate-900"
+                          }
+                        >
+                          {text}
+                        </span>
+                      </td>
+                    );
+                  })}
                   <td
                     className={`${CELL} px-2 text-right tabular-nums font-semibold text-slate-800`}
                   >
-                    {row.periodTotal.toLocaleString()}
+                    {row.periodPv.toLocaleString()}
+                  </td>
+                  <td
+                    className={`${CELL} px-2 text-right tabular-nums font-semibold text-slate-800`}
+                  >
+                    {row.periodUu.toLocaleString()}
                   </td>
                   <td
                     className={`${CELL} px-2 text-right tabular-nums text-slate-500`}
@@ -267,23 +329,33 @@ export function PvTable({ data }: { data: PvTableData }) {
                   合計
                 </td>
                 {dates.map((d) => {
-                  const sum = enriched.reduce(
+                  const pv = enriched.reduce(
                     (s, r) => s + (r.daily[d] ?? 0),
                     0,
                   );
+                  const uu = enriched.reduce(
+                    (s, r) => s + (r.dailyUu[d] ?? 0),
+                    0,
+                  );
+                  const text = formatCell(pv, uu, metric);
                   return (
                     <td
                       key={d}
                       className={`${CELL} bg-slate-50 text-center tabular-nums`}
                     >
-                      {sum > 0 ? sum.toLocaleString() : "·"}
+                      {text}
                     </td>
                   );
                 })}
                 <td
                   className={`${CELL} bg-slate-50 px-2 text-right tabular-nums`}
                 >
-                  {periodSum.toLocaleString()}
+                  {periodPvSum.toLocaleString()}
+                </td>
+                <td
+                  className={`${CELL} bg-slate-50 px-2 text-right tabular-nums`}
+                >
+                  {periodUuSum.toLocaleString()}
                 </td>
                 <td
                   className={`${CELL} bg-slate-50 px-2 text-right tabular-nums text-slate-500`}
@@ -302,11 +374,12 @@ export function PvTable({ data }: { data: PvTableData }) {
         rows={promoEnriched}
         dates={dates}
         todayIso={todayIso}
-        periodPv={periodSum}
+        periodPv={periodPvSum}
       />
 
       <p className="text-xs text-slate-400">
-        日付は JST。バナークリックはサイドバーPRを開いた回数です（計測開始以降のみ）。
+        日付は JST。UU
+        はブラウザ単位のユニーク（計測開始以降のみ。過去分の遡及は不可）。バナークリックはサイドバーPRを開いた回数です。
       </p>
     </div>
   );
@@ -335,12 +408,7 @@ function PromoClickSection({
         </h2>
         <p className="text-xs text-slate-500">
           期間クリック {periodClicks.toLocaleString()} 回
-          {periodPv > 0 ? (
-            <>
-              {" "}
-              / 記事PV比 約 {rate}%
-            </>
-          ) : null}
+          {periodPv > 0 ? <> / 記事PV比 約 {rate}%</> : null}
         </p>
       </div>
       <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white">
@@ -367,12 +435,28 @@ function PromoClickSection({
                 >
                   {row.label}
                 </td>
-                <DailyCells
-                  dates={dates}
-                  todayIso={todayIso}
-                  daily={row.daily}
-                  unit="回"
-                />
+                {dates.map((d) => {
+                  const count = row.daily[d] ?? 0;
+                  return (
+                    <td
+                      key={d}
+                      className={`${CELL} text-center tabular-nums ${
+                        d === todayIso ? "bg-slate-50/80" : "bg-white"
+                      }`}
+                      title={`${d}: ${count} 回`}
+                    >
+                      <span
+                        className={
+                          count > 0
+                            ? "font-medium text-slate-900"
+                            : "text-slate-300"
+                        }
+                      >
+                        {count > 0 ? count.toLocaleString() : "·"}
+                      </span>
+                    </td>
+                  );
+                })}
                 <td
                   className={`${CELL} px-2 text-right tabular-nums font-semibold text-slate-800`}
                 >
