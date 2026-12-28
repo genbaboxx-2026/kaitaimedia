@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { LEGACY_CATEGORY_REDIRECTS } from "./src/lib/legacy-categories";
 
 const nextConfig: NextConfig = {
   // native バイナリを webpack に食わせない
@@ -7,6 +8,13 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/news/[id]/thumb": ["./assets/fonts/**/*"],
     "/api/generate/**/*": ["./assets/fonts/**/*"],
+  },
+  async redirects() {
+    return Object.entries(LEGACY_CATEGORY_REDIRECTS).map(([from, to]) => ({
+      source: `/category/${from}`,
+      destination: `/category/${to}`,
+      permanent: true,
+    }));
   },
 };
 

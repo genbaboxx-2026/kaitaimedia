@@ -83,6 +83,10 @@ export function GenerateArticleButton({
       setError("テーマ・タイトルを入力してください。");
       return;
     }
+    if (form.mode === "custom" && !form.categorySlug) {
+      setError("カテゴリーを選んでください。");
+      return;
+    }
 
     setRunning(true);
     setMessage(null);
@@ -309,7 +313,7 @@ export function GenerateArticleButton({
                     }
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-navy-600"
                   >
-                    <option value="">おまかせ</option>
+                    <option value="">選んでください</option>
                     {CATEGORIES.map((c) => (
                       <option key={c.slug} value={c.slug}>
                         {c.name}

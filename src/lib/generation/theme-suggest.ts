@@ -1,4 +1,4 @@
-import { CATEGORIES } from "@/lib/dummy-data";
+import { legacyCategoryTarget } from "@/lib/legacy-categories";
 import {
   ARTICLE_GOAL_LABEL,
   articleTypeForGoal,
@@ -37,9 +37,21 @@ function sanitizeThemeYear(title: string, year: number): string {
   return t;
 }
 
+/** 公開中のカテゴリーに揃える。旧カテゴリーは移し先へ、それ以外は null */
+export function toPublicCategorySlug(
+  slug: string | null | undefined,
+  publicSlugs: ReadonlySet<string>,
+): string | null {
+  const key = String(slug ?? "").trim();
+  if (publicSlugs.has(key)) return key;
+  const target = legacyCategoryTarget(key);
+  return target && publicSlugs.has(target) ? target : null;
+}
+
 function sanitizeThemes(
   themes: ThemeSuggestion[],
   year: number,
+  publicSlugs: ReadonlySet<string>,
   goal?: ArticleGoal,
 ): ThemeSuggestion[] {
   return themes
@@ -53,7 +65,12 @@ function sanitizeThemes(
             ? th.articleType
             : "A") as ArticleType,
     }))
-    .filter((th) => !isBlockedTheme(th.title, th.categorySlug));
+    .filter((th) => !isBlockedTheme(th.title, th.categorySlug))
+    .flatMap((th) => {
+      const categorySlug = toPublicCategorySlug(th.categorySlug, publicSlugs);
+      if (!categorySlug || isBlockedTheme(th.title, categorySlug)) return [];
+      return [{ ...th, categorySlug }];
+    });
 }
 
 const CALC_HINT_RE =
@@ -123,7 +140,10 @@ export async function suggestThemes(
   const { restSelect } = await import("@/lib/supabase/rest");
   const suggestModel = "claude-haiku-4-5";
   const year = currentYear();
-  const slugs = CATEGORIES.map((cat) => `${cat.slug}(${cat.name})`).join("、");
+  const { loadPublicCategories } = await import("@/lib/supabase/categories");
+  const categories = await loadPublicCategories();
+  const publicSlugs = new Set(categories.map((cat) => cat.slug));
+  const slugs = categories.map((cat) => `${cat.slug}(${cat.name})`).join("、");
   const calcUsed = await recentCalcTemplateUsed();
 
   const [articleRows, themeRows] = await Promise.all([
@@ -177,7 +197,7 @@ export async function suggestThemes(
   if (!Array.isArray(data) || data.length === 0) {
     throw new Error("テーマ提案のAI応答が空でした");
   }
-  const themes = sanitizeThemes(data.slice(0, c), year, goal);
+  const themes = sanitizeThemes(data.slice(0, c), year, publicSlugs, goal);
   if (themes.length === 0) {
     throw new Error("方針に合うテーマを提案できませんでした");
   }

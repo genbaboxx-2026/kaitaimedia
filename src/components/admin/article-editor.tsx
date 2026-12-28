@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { CATEGORIES } from "@/lib/dummy-data";
+import { legacyCategoryTarget } from "@/lib/legacy-categories";
 import {
   STATUS_LABEL,
   type AdminArticle,
@@ -31,7 +32,9 @@ interface CheckResult {
 export function ArticleEditor({ article }: { article: AdminArticle }) {
   const [title, setTitle] = useState(article.title);
   const [slug, setSlug] = useState(article.slug);
-  const [categorySlug, setCategorySlug] = useState(article.categorySlug);
+  const [categorySlug, setCategorySlug] = useState(
+    legacyCategoryTarget(article.categorySlug) ?? article.categorySlug,
+  );
   const [articleGoal, setArticleGoal] = useState<ArticleGoal | "">(
     article.articleGoal ?? "",
   );
@@ -316,6 +319,11 @@ export function ArticleEditor({ article }: { article: AdminArticle }) {
                 onChange={(e) => setCategorySlug(e.target.value)}
                 className={field}
               >
+                {!CATEGORIES.some((c) => c.slug === categorySlug) && (
+                  <option value={categorySlug} disabled>
+                    カテゴリーを選んでください
+                  </option>
+                )}
                 {CATEGORIES.map((c) => (
                   <option key={c.slug} value={c.slug}>
                     {c.name}

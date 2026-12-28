@@ -28,6 +28,10 @@ import {
   type ArticleGoal,
 } from "@/lib/article-goal";
 import { isBlockedTheme } from "@/lib/generation/theme-policy";
+import {
+  INVALID_CATEGORY_MESSAGE,
+  loadPublicCategories,
+} from "@/lib/supabase/categories";
 import { stripBrandFromTitle } from "@/lib/seo";
 import {
   judgeSubjectDuplicate,
@@ -207,12 +211,18 @@ async function selectQueuedTheme(
 ): Promise<ThemeRow | null> {
   const rows = await selectQueuedThemeRows();
   const ordered = preferredGoal ? queuedThemesForGoal(rows, preferredGoal) : rows;
+  if (ordered.length === 0) return null;
+  const publicIds = new Set((await loadPublicCategories()).map((c) => c.id));
   const usable: QueuedThemeRow[] = [];
   for (const t of ordered) {
     const slug = t.category?.slug ?? null;
     const blocked = blockedThemeReason(t.title, slug);
     if (blocked) {
       await excludeQueuedTheme(t.id, blocked);
+      continue;
+    }
+    if (!t.category_id || !publicIds.has(t.category_id)) {
+      await excludeQueuedTheme(t.id, "公開中のカテゴリーではないため除外");
       continue;
     }
     usable.push(t);
@@ -276,19 +286,16 @@ async function generateTopic(
   track?: CostTrack,
 ): Promise<ThemeRow | null> {
   const { suggestThemes } = await import("@/lib/generation/theme-suggest");
-  const cats = await restSelect<{ id: string; slug: string; name: string }>(
-    "categories?select=id,slug,name",
-    0,
-  );
-  if (!cats) {
-    throw new Error("カテゴリー一覧を取得できませんでした");
-  }
+  const cats = await loadPublicCategories();
   const bySlug = new Map(cats.map((c) => [c.slug, c]));
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const suggested = await suggestThemes(5, instruction, goal);
     track?.(suggested);
     const candidates = suggested.themes.filter(
-      (s) => s?.title && !isBlockedTheme(s.title, s.categorySlug),
+      (s) =>
+        s?.title &&
+        bySlug.has(s.categorySlug) &&
+        !isBlockedTheme(s.title, s.categorySlug),
     );
     if (candidates.length === 0) continue;
     const existing = await loadExistingArticleRefs();
@@ -304,7 +311,8 @@ async function generateTopic(
       const s = candidates[i];
       if (judged.results[i]?.duplicate) continue;
       if (await isDuplicateTheme(s.title, titleSim)) continue;
-      const cat = bySlug.get(s.categorySlug) ?? cats[0];
+      const cat = bySlug.get(s.categorySlug);
+      if (!cat) continue;
       return {
         id: null,
         title: s.title,
@@ -352,14 +360,14 @@ async function resolveManualTheme(
   }
 
   // custom: 手入力（タイトル必須）。空なら方針＋条件でAI考案
-  const cats = await restSelect<{ id: string; slug: string; name: string }>(
-    "categories?select=id,slug,name",
-    0,
-  );
-  const bySlug = new Map((cats ?? []).map((c) => [c.slug, c]));
+  const cats = await loadPublicCategories();
+  const bySlug = new Map(cats.map((c) => [c.slug, c]));
   const cat = input.categorySlug
     ? bySlug.get(input.categorySlug)
     : undefined;
+  if (!cat && (input.categorySlug || input.title?.trim())) {
+    throw new Error(INVALID_CATEGORY_MESSAGE);
+  }
   const articleType = (
     ["A", "B", "C"].includes(input.articleType ?? "")
       ? input.articleType
@@ -571,14 +579,12 @@ export async function runGenerationPipeline(opts?: {
       if (!theme && currentGoal === "industry") {
         const triedUrls = new Set<string>();
         let industryTried = 0;
-        const cats = await restSelect<{ id: string; slug: string; name: string }>(
-          "categories?select=id,slug,name&slug=eq.industry&limit=1",
-          0,
+        const cat = (await loadPublicCategories()).find(
+          (c) => c.slug === "industry",
         );
-        if (cats === null) {
+        if (!cat) {
           throw new Error("業界カテゴリーを取得できませんでした");
         }
-        const cat = cats[0];
         while (!theme && industryTried < 3) {
           const material = await pickIndustryMaterial(triedUrls);
           if (!material) {
@@ -658,6 +664,7 @@ export async function runGenerationPipeline(opts?: {
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
+    if (msg === INVALID_CATEGORY_MESSAGE) return abortRun(msg);
     return abortRun(
       `テーマ決定または重複判定に失敗したため生成を中断しました（${msg}）`,
       {
@@ -668,6 +675,18 @@ export async function runGenerationPipeline(opts?: {
 
   if (theme && isBlockedTheme(theme.title, theme.category?.slug ?? null)) {
     return abortRun("法令・アスベスト関連のため自動生成しません");
+  }
+  // 生成コストをかける前に、保存できるカテゴリーかを確かめる
+  try {
+    const publicCategories = await loadPublicCategories();
+    const category = publicCategories.find((c) => c.id === theme?.category_id);
+    if (!category) {
+      return abortRun(INVALID_CATEGORY_MESSAGE);
+    }
+    theme.category = { name: category.name, slug: category.slug };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return abortRun(msg, { notify: `記事生成：${msg}` });
   }
   if (!theme.industryMaterial) {
     try {
@@ -702,7 +721,7 @@ export async function runGenerationPipeline(opts?: {
   }
 
   const categoryName = theme.category?.name ?? "";
-  const categorySlug = theme.category?.slug ?? "news";
+  const categorySlug = theme.category?.slug ?? "";
 
   const [ngList, recommendedList, templates] = await Promise.all([
     loadMasterLabels("ng_expression"),

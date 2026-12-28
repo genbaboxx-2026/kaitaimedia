@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { revalidateAfterArticleChange } from "@/lib/revalidate-public";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requirePublicCategoryId } from "@/lib/supabase/categories";
 import { runGenerationBatch } from "@/lib/generation/run-batch";
 import type { ManualThemeInput } from "@/lib/generation/pipeline";
 import type { ArticleType } from "@/lib/types";
@@ -89,6 +90,15 @@ export async function POST(req: Request) {
       { ok: false, error: "テーマ・タイトルを入力してください" },
       { status: 400 },
     );
+  }
+  if (manualTheme.mode === "custom") {
+    try {
+      await requirePublicCategoryId(manualTheme.categorySlug ?? "");
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      console.error("[admin/generate]", message);
+      return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    }
   }
 
   try {

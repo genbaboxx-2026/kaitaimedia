@@ -170,7 +170,6 @@ async function main(): Promise<void> {
     if (changed > 0) {
       await restUpdate(`articles?id=eq.${encodeURIComponent(article.id)}`, {
         body,
-        updated_at: new Date().toISOString(),
       });
       touchedSlugs.push(article.slug);
       console.log(`[saved] ${article.slug}（${changed}枚差し替え）`);
