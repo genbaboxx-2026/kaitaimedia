@@ -60,6 +60,20 @@ async function main(): Promise<void> {
       "建設業者を書類送検",
       "建設業の許可取消処分",
       "建設業の入札参加資格の取り消し",
+      "建設現場の死傷災害について",
+      "建設作業員が重傷",
+      "建設現場での転落について",
+      "解体作業中の墜落死について",
+      "解体工事現場の火災について",
+      "解体工事現場の爆発について",
+      "建設業法に関する容疑について",
+      "建設会社の役員を起訴",
+      "建設工事をめぐる判決について",
+      "建設会社を提訴",
+      "建設会社の民事再生手続",
+      "建設会社の負債について",
+      "産業廃棄物の不法投棄について",
+      "建設業法違反について",
     ];
     for (const title of excludeSamples) {
       assert(
@@ -73,6 +87,17 @@ async function main(): Promise<void> {
       }),
       "通常の国土交通省見出しが落ちている",
     );
+    for (const title of [
+      "建設リサイクル法に基づく全国一斉パトロールの実施について",
+      "解体工事業の登録に関するお知らせ",
+      "建設現場の墜落・転倒を防ぐ取組について",
+      "建設廃棄物の再資源化について",
+    ]) {
+      assert(
+        passesNewsFilter(title, { requireIncludeKeyword: true }),
+        `普通の発表が落ちている: ${title}`,
+      );
+    }
 
     const results = await collectNewsDryRun();
     assert(results.length === 1, `取得ソース数が1ではない: ${results.length}`);
