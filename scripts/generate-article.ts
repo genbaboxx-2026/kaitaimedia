@@ -56,9 +56,7 @@ async function main(): Promise<void> {
     "../src/lib/request-public-revalidate"
   );
   // GitHub 手動実行: 自動公開設定に関係なく下書き保存
-  const { results } = await runGenerationBatch({
-    forceDraft: true,
-  });
+  const { results } = await runGenerationBatch();
 
   const publishedSlugs = results
     .filter((r) => r.status === "published" && r.slug)

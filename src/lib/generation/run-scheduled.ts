@@ -140,7 +140,7 @@ export async function runScheduledGeneration(
         break;
       }
 
-      const batch = await runGenerationBatch({ count: 1, forceDraft: true });
+      const batch = await runGenerationBatch({ count: 1, scheduled: true });
       publishedDrafts += batch.publishedDrafts;
       allResults.push(...batch.results);
       for (const r of batch.results) {

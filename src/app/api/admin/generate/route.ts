@@ -53,7 +53,7 @@ function parseBody(raw: unknown): ManualThemeInput {
 }
 
 /**
- * 管理画面からの手動記事生成（1本）。
+ * 管理画面からの手動記事生成（1本）。必ず下書きで保存する。
  */
 export async function POST(req: Request) {
   const supabase = await createSupabaseServerClient();
@@ -105,7 +105,6 @@ export async function POST(req: Request) {
     const { results } = await runGenerationBatch({
       count: 1,
       force: true,
-      forceDraft: true,
       manualTheme,
     });
     const result = results[0] ?? {

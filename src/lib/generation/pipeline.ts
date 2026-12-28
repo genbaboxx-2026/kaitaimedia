@@ -18,6 +18,8 @@ import {
   pickFigureStyle,
 } from "@/lib/image/figure-prompt";
 import { notifySlack } from "@/lib/notify/slack";
+import { shouldAutoPublish } from "@/lib/generation/publish-policy";
+import { SITE_URL } from "@/lib/site-url";
 import { USD_JPY_RATE } from "@/lib/ai/pricing";
 import { excerptFrom } from "@/lib/excerpt";
 import type { ArticleType } from "@/lib/types";
@@ -417,13 +419,12 @@ async function resolveManualTheme(
 export async function runGenerationPipeline(opts?: {
   /** true なら generation_enabled=false でも実行（管理画面の手動生成用） */
   force?: boolean;
-  /** true なら自動公開設定に関係なく下書き保存（手動実行用） */
-  forceDraft?: boolean;
+  /** 定時生成のときだけ true。省略時（手動生成）は必ず下書きにする */
+  scheduled?: boolean;
   /** 指定があればキュー／自動考案より優先 */
   manualTheme?: ManualThemeInput;
 }): Promise<PipelineResult> {
   const settings = await loadSettings();
-  void opts?.forceDraft;
 
   // 1. 自動生成の有効/無効（手動 force 時はスキップしない）
   if (!opts?.force && !getBool(settings, "generation_enabled", true)) {
@@ -431,8 +432,6 @@ export async function runGenerationPipeline(opts?: {
   }
 
   const model = getModel(settings);
-  // 完全自動公開はOFF。生成記事はすべて下書きにし、人が確認して公開する。
-  const autoPublish = false;
   const maxRevisions = getNumber(settings, "max_auto_revisions", 2);
   const titleSim = getNumber(settings, "title_similarity_threshold", 0.9);
 
@@ -1066,12 +1065,9 @@ export async function runGenerationPipeline(opts?: {
       }
     }
 
-    // 不合格の記事は必ず下書き（自動公開しない）。合格＋自動公開ONのときだけ公開。
+    // いったん必ず下書きで保存し、記録がすべて終わってから公開へ切り替える（途中で失敗した記事を公開しない）。
     // 記事を保存できた時点で「失敗」ではないので、履歴のステータスは記事状態に合わせる（要確認は error_message で示す）。
-    const articleStatus =
-      report.passed && autoPublish ? "published" : "draft";
-    const logStatus = articleStatus;
-    const publishedAt = articleStatus === "published" ? new Date().toISOString() : null;
+    let articleStatus: "published" | "draft" = "draft";
 
     // 狙うキーワードがあれば tags に載せ、公開ページの meta / 関連の手掛かりにする
     const keywordTag = theme.target_keyword?.trim();
@@ -1098,7 +1094,7 @@ export async function runGenerationPipeline(opts?: {
       quality_layers_passed: report.passedLayers,
       quality_layers_total: report.checkedLayers,
       failed_check_items: report.failedItems,
-      published_at: publishedAt,
+      published_at: null,
       source_urls: theme.industryMaterial
         ? [theme.industryMaterial.url]
         : [],
@@ -1165,7 +1161,7 @@ export async function runGenerationPipeline(opts?: {
       draft_first: firstDraft,
       draft_final: body,
       revision_count: revision,
-      status: logStatus,
+      status: articleStatus,
       error_message: report.passed
         ? null
         : `品質チェック不合格（下書き保存）：${report.failedItems.join("、")}`,
@@ -1173,7 +1169,7 @@ export async function runGenerationPipeline(opts?: {
       output_tokens: outputTokens,
       estimated_cost: cost,
       finished_at: new Date().toISOString(),
-      published_at: publishedAt,
+      published_at: null,
     });
 
     // テーマ在庫を使う運用時のみ生成済みに更新（その場生成では id=null でスキップ）
@@ -1184,17 +1180,58 @@ export async function runGenerationPipeline(opts?: {
       });
     }
 
+    // 自動公開。生成中にOFFへ変えた場合も効くよう、設定は公開の直前に読み直す
+    let publishError = "";
+    if (
+      shouldAutoPublish({
+        scheduled: opts?.scheduled === true && !opts.manualTheme,
+        autoPublishEnabled: getBool(
+          await loadSettings(),
+          "auto_publish_enabled",
+          false,
+        ),
+        qualityPassed: report.passed,
+        articleGoal: theme.article_goal,
+      })
+    ) {
+      const publishedAt = new Date().toISOString();
+      try {
+        // この回に作った下書きだけを公開する
+        const rows = await restUpdate<{ id: string }>(
+          `articles?id=eq.${articleId}&status=eq.draft`,
+          { status: "published", published_at: publishedAt },
+        );
+        if (rows.length !== 1) throw new Error("公開する下書きが見つかりません");
+        articleStatus = "published";
+      } catch (e) {
+        publishError = e instanceof Error ? e.message : String(e);
+        console.error("[pipeline] 自動公開に失敗", e);
+      }
+      if (articleStatus === "published") {
+        try {
+          await restUpdate(`generation_logs?id=eq.${logId}`, {
+            status: "published",
+            published_at: publishedAt,
+          });
+        } catch (e) {
+          console.error("[pipeline] 公開後の履歴更新に失敗", e);
+        }
+      }
+    }
+
     // 通知
-    const label = !report.passed
-      ? "下書き（要確認）"
-      : articleStatus === "published"
-        ? "公開"
-        : "下書き";
-    await notifySlack(
-      `記事生成：${label}「${theme.title}」（修正${revision}回）${
-        report.passed ? "" : `／不合格項目：${report.failedItems.join("、")}`
-      }`,
-    );
+    if (articleStatus === "published") {
+      await notifySlack(
+        `記事を公開しました「${theme.title}」\n${SITE_URL}/articles/${slug}`,
+      );
+    } else {
+      const label = report.passed ? "下書き" : "下書き（要確認）";
+      await notifySlack(
+        `記事生成：${label}「${theme.title}」（修正${revision}回）${
+          report.passed ? "" : `／不合格項目：${report.failedItems.join("、")}`
+        }${publishError ? `／自動公開に失敗：${publishError}` : ""}`,
+      );
+    }
     if (
       !opts?.manualTheme &&
       shouldAdvanceGoalCursor({ qualityPassed: report.passed })
