@@ -353,8 +353,11 @@ export async function getLatestNews(limit = 30): Promise<NewsItem[]> {
   return dedupeNewsByStory(publishableNews(rows)).slice(0, limit);
 }
 
+const NEWS_ID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function getNewsById(id: string): Promise<NewsItem | null> {
-  if (!id) return null;
+  if (!id || !NEWS_ID_RE.test(id)) return null;
   const rows = await restSelect<NewsRow>(
     `news_items?select=${NEWS_SELECT}&id=eq.${encodeURIComponent(id)}&is_visible=eq.true&limit=1`,
     REVALIDATE,

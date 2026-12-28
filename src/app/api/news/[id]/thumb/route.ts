@@ -28,6 +28,11 @@ export async function GET(
   if (!id) {
     return NextResponse.json({ error: "missing id" }, { status: 400 });
   }
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+  ) {
+    return new NextResponse(null, { status: 404 });
+  }
 
   const rows = await restSelect<NewsThumbRow>(
     `news_items?select=id,url,title,source_id,source_name,image_url,is_visible&id=eq.${encodeURIComponent(id)}&limit=1`,
