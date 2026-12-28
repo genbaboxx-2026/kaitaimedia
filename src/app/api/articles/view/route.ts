@@ -1,26 +1,29 @@
 import { NextResponse } from "next/server";
 import { restRpcOk } from "@/lib/supabase/rest";
+import { countSkipReason } from "@/lib/analytics/skip-count";
+import { isPublishedArticleSlug } from "@/lib/promo/slug";
 
-const BOT_UA =
-  /bot|crawl|spider|slurp|facebookexternalhit|preview|headless|wget|curl|python-requests|scrapy|bytespider|gptbot|claudebot|anthropic|bingpreview/i;
-
-// 記事の閲覧数を +1 する。view_count 列/RPC が未適用でも安全に無視される。
+// 記事の閲覧数を +1 する。失敗しても閲覧は止めない。
 export async function POST(req: Request) {
   try {
-    const ua = req.headers.get("user-agent") ?? "";
-    if (!ua || BOT_UA.test(ua)) {
-      return NextResponse.json({ ok: true, skipped: "bot" });
-    }
-
     const body = (await req.json()) as {
       slug?: string;
       visitorKey?: string;
     };
-    const slug = body.slug;
+    const slug = String(body.slug ?? "")
+      .trim()
+      .toLowerCase();
     if (!slug) return NextResponse.json({ ok: false }, { status: 400 });
+    if (!(await isPublishedArticleSlug(slug))) {
+      return NextResponse.json({ ok: false, error: "invalid slug" }, { status: 400 });
+    }
+
+    const skip = await countSkipReason(req);
+    if (skip) {
+      return NextResponse.json({ ok: true, skipped: skip });
+    }
 
     const visitorKey = String(body.visitorKey ?? "").trim();
-    // 204 を成功として扱う。失敗時も再試行しない（PV二重計上防止）。
     await restRpcOk("increment_article_view", {
       p_slug: slug,
       ...(visitorKey ? { p_visitor_key: visitorKey } : {}),

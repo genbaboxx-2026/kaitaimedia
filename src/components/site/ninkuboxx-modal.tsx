@@ -10,8 +10,9 @@ import {
   ANSWER_SCALE_HINT,
   QUESTIONS,
 } from "@/lib/ninkuboxx/diagnosis";
-import { trackPromoClick } from "@/lib/promo/track-click";
+import { trackPromoClick, trackPromoOutbound } from "@/lib/promo/track-click";
 import type { PromoPlacement } from "@/lib/promo/placement";
+import { buildPromoOutboundUrl, PROMO_TOP_SLUG } from "@/lib/promo/utm";
 import { PromoModalPortal } from "@/components/site/promo-modal-portal";
 
 const NINKUBOXX_URL = "https://genbaboxx.co.jp/ninkuboxx";
@@ -946,7 +947,20 @@ function ModalStyles() {
   );
 }
 
-function Modal({ onClose }: { onClose: () => void }) {
+function Modal({
+  onClose,
+  placement,
+  slug,
+}: {
+  onClose: () => void;
+  placement: PromoPlacement;
+  slug: string;
+}) {
+  const outboundUrl = buildPromoOutboundUrl(NINKUBOXX_URL, {
+    product: "ninkuboxx",
+    placement,
+    slug,
+  });
   const scrollRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLElement>(null);
   const timersRef = useRef<number[]>([]);
@@ -1302,10 +1316,13 @@ function Modal({ onClose }: { onClose: () => void }) {
                   );
                 })()}
                 <a
-                  href={NINKUBOXX_URL}
+                  href={outboundUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="ninku-cta"
+                  onClick={() => {
+                    trackPromoOutbound("ninkuboxx", placement, slug);
+                  }}
                 >
                   {health >= 76
                     ? "仕組みの点検・相談はこちら"
@@ -1356,8 +1373,10 @@ function Modal({ onClose }: { onClose: () => void }) {
 
 export function NinkuboxxSidebarBanner({
   placement = "sidebar",
+  slug = PROMO_TOP_SLUG,
 }: {
   placement?: PromoPlacement;
+  slug?: string;
 }) {
   const [open, setOpen] = useState(false);
   const trackedRef = useRef(false);
@@ -1369,7 +1388,7 @@ export function NinkuboxxSidebarBanner({
         onClick={() => {
           if (open || trackedRef.current) return;
           trackedRef.current = true;
-          trackPromoClick("ninkuboxx", placement);
+          trackPromoClick("ninkuboxx", placement, slug);
           setOpen(true);
         }}
         className="relative block w-full overflow-hidden text-left shadow-sm transition-opacity hover:opacity-95"
@@ -1390,6 +1409,8 @@ export function NinkuboxxSidebarBanner({
 
       {open && (
         <Modal
+          placement={placement}
+          slug={slug}
           onClose={() => {
             trackedRef.current = false;
             setOpen(false);

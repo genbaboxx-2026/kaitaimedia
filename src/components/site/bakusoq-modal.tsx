@@ -8,8 +8,9 @@ import {
   type ReactNode,
 } from "react";
 import Image from "next/image";
-import { trackPromoClick } from "@/lib/promo/track-click";
+import { trackPromoClick, trackPromoOutbound } from "@/lib/promo/track-click";
 import type { PromoPlacement } from "@/lib/promo/placement";
+import { buildPromoOutboundUrl, PROMO_TOP_SLUG } from "@/lib/promo/utm";
 import { PromoModalPortal } from "@/components/site/promo-modal-portal";
 
 /* ============================================================
@@ -701,7 +702,20 @@ function ModalStyles() {
   );
 }
 
-function Modal({ onClose }: { onClose: () => void }) {
+function Modal({
+  onClose,
+  placement,
+  slug,
+}: {
+  onClose: () => void;
+  placement: PromoPlacement;
+  slug: string;
+}) {
+  const outboundUrl = buildPromoOutboundUrl(BAKUSOQ_HP_URL, {
+    product: "bakusoq",
+    placement,
+    slug,
+  });
   const scrollRef = useRef<HTMLDivElement>(null);
   const [dark, setDark] = useState(0);
 
@@ -874,10 +888,13 @@ function Modal({ onClose }: { onClose: () => void }) {
                   unoptimized
                 />
                 <a
-                  href={BAKUSOQ_HP_URL}
+                  href={outboundUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="baku-demo-link"
+                  onClick={() => {
+                    trackPromoOutbound("bakusoq", placement, slug);
+                  }}
                 >
                   BAKUSOQ体験をしてみる
                 </a>
@@ -893,8 +910,10 @@ function Modal({ onClose }: { onClose: () => void }) {
 
 export function BakusoqSidebarBanner({
   placement = "sidebar",
+  slug = PROMO_TOP_SLUG,
 }: {
   placement?: PromoPlacement;
+  slug?: string;
 }) {
   const [open, setOpen] = useState(false);
   const trackedRef = useRef(false);
@@ -906,7 +925,7 @@ export function BakusoqSidebarBanner({
         onClick={() => {
           if (open || trackedRef.current) return;
           trackedRef.current = true;
-          trackPromoClick("bakusoq", placement);
+          trackPromoClick("bakusoq", placement, slug);
           setOpen(true);
         }}
         className="relative block w-full overflow-hidden text-left shadow-sm transition-opacity hover:opacity-95"
@@ -927,6 +946,8 @@ export function BakusoqSidebarBanner({
 
       {open && (
         <Modal
+          placement={placement}
+          slug={slug}
           onClose={() => {
             trackedRef.current = false;
             setOpen(false);
