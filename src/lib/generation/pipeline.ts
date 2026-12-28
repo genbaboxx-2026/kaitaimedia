@@ -248,6 +248,8 @@ async function resolveManualTheme(
 export async function runGenerationPipeline(opts?: {
   /** true なら generation_enabled=false でも実行（管理画面の手動生成用） */
   force?: boolean;
+  /** true なら自動公開設定に関係なく下書き保存（手動実行用） */
+  forceDraft?: boolean;
   /** 指定があればキュー／自動考案より優先 */
   manualTheme?: ManualThemeInput;
 }): Promise<PipelineResult> {
@@ -259,7 +261,8 @@ export async function runGenerationPipeline(opts?: {
   }
 
   const model = getModel(settings);
-  const autoPublish = getBool(settings, "auto_publish_enabled", false);
+  const autoPublish =
+    !opts?.forceDraft && getBool(settings, "auto_publish_enabled", false);
   const maxRevisions = getNumber(settings, "max_auto_revisions", 2);
   const titleSim = getNumber(settings, "title_similarity_threshold", 0.9);
 

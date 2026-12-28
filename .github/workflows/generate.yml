@@ -1,10 +1,8 @@
 name: 記事自動生成
 
-# 主系は Vercel Cron（/api/cron/generate）。
-# こちらはバックアップ＋手動実行用。schedule は残すが、遅延しても Vercel 側で拾う。
+# 定期生成は Vercel Cron（/api/cron/generate）のみ。
+# この workflow は手動実行専用。生成物は自動公開設定に関係なく下書き。
 on:
-  schedule:
-    - cron: "5 * * * *" # 毎時:05 UTC（バックアップ）。主系は Vercel */15
   workflow_dispatch: {}
 
 jobs:
@@ -24,7 +22,7 @@ jobs:
       - name: 記事生成バッチ実行
         run: npm run generate
         env:
-          GENERATE_SCHEDULED: ${{ github.event_name == 'schedule' && '1' || '0' }}
+          GENERATE_SCHEDULED: "0"
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

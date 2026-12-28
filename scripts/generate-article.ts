@@ -55,7 +55,11 @@ async function main(): Promise<void> {
   const { requestPublicRevalidate } = await import(
     "../src/lib/request-public-revalidate"
   );
-  const { results, publishedDrafts } = await runGenerationBatch();
+  // GitHub 手動実行: 自動公開設定に関係なく下書き保存
+  const { results, publishedDrafts } = await runGenerationBatch({
+    forceDraft: true,
+    drainDraftsFirst: false,
+  });
 
   const publishedSlugs = results
     .filter((r) => r.status === "published" && r.slug)

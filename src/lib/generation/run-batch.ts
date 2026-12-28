@@ -18,6 +18,8 @@ export interface RunBatchOptions {
   drainDraftsFirst?: boolean;
   /** 管理画面で指定したテーマ */
   manualTheme?: ManualThemeInput;
+  /** true なら自動公開設定に関係なく下書きにする */
+  forceDraft?: boolean;
 }
 
 export interface RunBatchResult {
@@ -77,6 +79,7 @@ export async function runGenerationBatch(
   for (let i = 0; i < perDay; i++) {
     const result = await runGenerationPipeline({
       force: opts.force,
+      forceDraft: opts.forceDraft,
       manualTheme: opts.manualTheme,
     });
     results.push(result);

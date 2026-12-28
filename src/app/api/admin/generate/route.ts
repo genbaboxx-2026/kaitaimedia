@@ -95,6 +95,7 @@ export async function POST(req: Request) {
     const { results } = await runGenerationBatch({
       count: 1,
       force: true,
+      forceDraft: true,
       drainDraftsFirst: false,
       manualTheme,
     });
