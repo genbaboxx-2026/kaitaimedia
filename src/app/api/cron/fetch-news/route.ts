@@ -7,11 +7,9 @@ export const maxDuration = 300;
 
 function authorize(req: Request): boolean {
   const secret = process.env.CRON_SECRET?.trim();
+  if (!secret) return false;
   const auth = req.headers.get("authorization");
-  if (secret && auth === `Bearer ${secret}`) return true;
-  if (req.headers.get("x-vercel-cron") === "1") return true;
-  if (req.headers.get("x-vercel-cron-schedule")) return true;
-  return false;
+  return auth === `Bearer ${secret}`;
 }
 
 /**

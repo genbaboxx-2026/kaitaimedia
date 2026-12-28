@@ -108,7 +108,7 @@ function buildDateRangeInclusive(from: string, to: string): string[] {
   return out;
 }
 
-async function fetchEarliestDate(today: string): Promise<string> {
+async function fetchEarliestDate(today: string): Promise<string | null> {
   const [viewMin, promoMin] = await Promise.all([
     restSelect<DbDateOnly>(
       "article_daily_views?select=view_date&order=view_date.asc,article_id.asc&limit=1",
@@ -119,9 +119,10 @@ async function fetchEarliestDate(today: string): Promise<string> {
       0,
     ),
   ]);
+  if (!viewMin || !promoMin) return null;
   const candidates = [
-    viewMin?.[0]?.view_date?.slice(0, 10),
-    promoMin?.[0]?.click_date?.slice(0, 10),
+    viewMin[0]?.view_date?.slice(0, 10),
+    promoMin[0]?.click_date?.slice(0, 10),
   ].filter((d): d is string => Boolean(d));
   if (candidates.length === 0) {
     return addCalendarDays(today, -29);
@@ -154,7 +155,9 @@ function emptyPromoRows(withPlacement: boolean): PromoClickRow[] {
   return rows;
 }
 
-async function fetchPromoClickRows(from: string): Promise<PromoClickRow[]> {
+async function fetchPromoClickRows(
+  from: string,
+): Promise<PromoClickRow[] | null> {
   const placed = await restSelect<DbPromoClick>(
     `promo_daily_clicks?select=product,click_date,click_count,placement&click_date=gte.${from}&order=click_date.asc,product.asc,placement.asc`,
     0,
@@ -186,7 +189,7 @@ async function fetchPromoClickRows(from: string): Promise<PromoClickRow[]> {
     0,
   );
   const empty = emptyPromoRows(false);
-  if (!rows) return empty;
+  if (!rows) return null;
 
   const byProduct = new Map<PromoProduct, Record<string, number>>();
   for (const r of rows) {
@@ -213,6 +216,7 @@ export async function fetchPvTable(
 ): Promise<PvTableData | null> {
   const today = tokyoTodayIso();
   const earliestDate = await fetchEarliestDate(today);
+  if (!earliestDate) return null;
   const from =
     period === "all" ? earliestDate : addCalendarDays(today, -(period - 1));
   const rangeFrom = from < earliestDate ? earliestDate : from;
@@ -232,6 +236,7 @@ export async function fetchPvTable(
     ),
     fetchPromoClickRows(rangeFrom),
   ]);
+  if (!promoClicks) return null;
 
   const dailyRows =
     dailyRowsRaw ??
@@ -239,10 +244,11 @@ export async function fetchPvTable(
       `article_daily_views?select=article_id,view_date,view_count&view_date=gte.${rangeFrom}&view_date=lte.${today}&order=view_date.asc,article_id.asc`,
       0,
     ));
+  if (!dailyRows) return null;
 
   const byArticlePv = new Map<string, Record<string, number>>();
   const byArticleUu = new Map<string, Record<string, number>>();
-  for (const r of dailyRows ?? []) {
+  for (const r of dailyRows) {
     const date = String(r.view_date).slice(0, 10);
     const pvMap = byArticlePv.get(r.article_id) ?? {};
     pvMap[date] = r.view_count ?? 0;

@@ -96,7 +96,6 @@ export async function POST(req: Request) {
       count: 1,
       force: true,
       forceDraft: true,
-      drainDraftsFirst: false,
       manualTheme,
     });
     const result = results[0] ?? {

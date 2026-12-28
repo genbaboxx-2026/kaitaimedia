@@ -1,8 +1,7 @@
 name: ニュースRSS取得
 
-# 主系は Vercel Cron（/api/cron/fetch-news・毎時）。
-# こちらはバックアップ＋手動実行用。
-# 注意: リポジトリに約60日コミットがないと GitHub が schedule を無効化する。
+# 定期取得は Vercel Cron（/api/cron/fetch-news）のみ。
+# この workflow は手動実行専用。
 #
 # 必要な GitHub Secrets（Settings → Secrets and variables → Actions）:
 #   - NEXT_PUBLIC_SUPABASE_URL
@@ -13,9 +12,6 @@ name: ニュースRSS取得
 #   - NEWS_ENABLE_GOOGLE_NEWS … "false" で Googleニュース取得を止める（公式ソースのみ）
 
 on:
-  schedule:
-    # 30分ごと（UTC）。バックアップ。主系は Vercel 毎時。
-    - cron: "*/30 * * * *"
   workflow_dispatch: {}
 
 jobs:

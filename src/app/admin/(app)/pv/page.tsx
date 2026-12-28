@@ -26,8 +26,7 @@ export default async function AdminPvPage({
           <PvTable data={data} />
         ) : (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-6 text-sm text-amber-800">
-            PVデータを取得できませんでした。Supabase の接続と
-            article_daily_views マイグレーションを確認してください。
+            取得に失敗しました
           </p>
         )}
       </div>

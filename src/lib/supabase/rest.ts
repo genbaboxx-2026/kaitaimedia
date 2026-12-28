@@ -50,7 +50,8 @@ export async function restSelect<T>(
         },
         next: { revalidate },
       });
-      if (!res.ok) return out.length > 0 ? out : null;
+      // 途中ページの失敗は一部結果を返さず、全体を失敗にする
+      if (!res.ok) return null;
       const rows = (await res.json()) as T[];
       out.push(...rows);
       if (rows.length < remaining) break;

@@ -56,22 +56,16 @@ async function main(): Promise<void> {
     "../src/lib/request-public-revalidate"
   );
   // GitHub 手動実行: 自動公開設定に関係なく下書き保存
-  const { results, publishedDrafts } = await runGenerationBatch({
+  const { results } = await runGenerationBatch({
     forceDraft: true,
-    drainDraftsFirst: false,
   });
 
   const publishedSlugs = results
     .filter((r) => r.status === "published" && r.slug)
     .map((r) => r.slug as string);
 
-  if (publishedDrafts > 0 || publishedSlugs.length > 0) {
+  if (publishedSlugs.length > 0) {
     await requestPublicRevalidate(publishedSlugs);
-  }
-
-  if (publishedDrafts > 0) {
-    console.log(`下書き在庫を消化しました（${publishedDrafts}件公開）。`);
-    return;
   }
 
   for (const [i, result] of results.entries()) {

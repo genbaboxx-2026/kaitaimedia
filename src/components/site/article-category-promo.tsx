@@ -14,8 +14,14 @@ export function ArticleCategoryPromo({
   placement: PromoPlacement;
 }) {
   const product = promoProductForCategory(categorySlug);
+  const wrapClass =
+    placement === "body"
+      ? "mx-auto my-8 w-full max-w-[360px] lg:hidden"
+      : placement === "footer"
+        ? "mx-auto my-8 w-full max-w-[360px]"
+        : "my-8";
   return (
-    <div className="my-8">
+    <div className={wrapClass}>
       {product === "ninkuboxx" ? (
         <NinkuboxxSidebarBanner placement={placement} />
       ) : (
