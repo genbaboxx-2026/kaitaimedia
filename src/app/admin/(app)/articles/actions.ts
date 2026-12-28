@@ -16,6 +16,7 @@ export interface ArticleUpdatePayload {
   status: "published" | "draft" | "unpublished" | "failed";
   publishAt: string | null; // datetime-local 文字列 or null
   tags: string[];
+  articleGoal?: "deal" | "field" | "people" | "industry" | null;
 }
 
 // 記事編集の保存
@@ -38,7 +39,7 @@ export async function updateArticleAction(
           ? new Date().toISOString()
           : null;
 
-    await restUpdate(`articles?id=eq.${id}`, {
+    const update: Record<string, unknown> = {
       title: payload.title,
       slug: payload.slug,
       category_id: categoryId,
@@ -51,7 +52,17 @@ export async function updateArticleAction(
       char_count: payload.body.replace(/\s/g, "").length,
       published_at: publishedAt,
       updated_at: new Date().toISOString(),
-    });
+    };
+    if (payload.articleGoal !== undefined) {
+      update.article_goal = payload.articleGoal;
+    }
+    try {
+      await restUpdate(`articles?id=eq.${id}`, update);
+    } catch (e) {
+      if (payload.articleGoal === undefined) throw e;
+      delete update.article_goal;
+      await restUpdate(`articles?id=eq.${id}`, update);
+    }
     revalidateAfterArticleChange([payload.slug], [id]);
     return { ok: true };
   } catch (e) {

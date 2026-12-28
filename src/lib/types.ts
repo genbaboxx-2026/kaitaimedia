@@ -2,6 +2,7 @@
 // タスク4で Supabase 生成型（database.types.ts）に接続する際に置き換え・拡張する。
 
 export type ArticleType = "A" | "B" | "C";
+export type { ArticleGoal } from "@/lib/article-goal";
 
 export interface Category {
   slug: string;
@@ -14,7 +15,8 @@ export type ContentBlock =
   | { type: "heading3"; text: string }
   | { type: "list"; ordered?: boolean; items: string[] }
   | { type: "image"; url: string; alt: string }
-  | { type: "callout"; text: string };
+  | { type: "callout"; text: string }
+  | { type: "code"; text: string };
 
 export interface ArticleSection {
   /** 目次アンカー用のID */
@@ -36,6 +38,8 @@ export interface Article {
   title: string;
   categorySlug: string;
   articleType: ArticleType;
+  /** 未設定なら旧カテゴリー基準のPRを使う */
+  articleGoal?: import("@/lib/article-goal").ArticleGoal | null;
   excerpt: string;
   /** 検索結果・OGP用タイトル（未設定時は title） */
   seoTitle?: string;

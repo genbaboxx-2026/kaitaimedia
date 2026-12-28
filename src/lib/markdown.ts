@@ -23,6 +23,8 @@ export function renderMarkdownToHtml(md: string): string {
   const lines = escapeHtml(md).split(/\r?\n/);
   const out: string[] = [];
   let listType: "ul" | "ol" | null = null;
+  let inCode = false;
+  const codeLines: string[] = [];
 
   const closeList = () => {
     if (listType) {
@@ -33,6 +35,21 @@ export function renderMarkdownToHtml(md: string): string {
 
   for (const raw of lines) {
     const line = raw.trim();
+    if (inCode) {
+      if (/^```/.test(line)) {
+        out.push(`<pre><code>${codeLines.join("\n")}</code></pre>`);
+        codeLines.length = 0;
+        inCode = false;
+      } else {
+        codeLines.push(raw);
+      }
+      continue;
+    }
+    if (/^```/.test(line)) {
+      closeList();
+      inCode = true;
+      continue;
+    }
     if (!line) {
       closeList();
       continue;
@@ -70,5 +87,8 @@ export function renderMarkdownToHtml(md: string): string {
     }
   }
   closeList();
+  if (inCode && codeLines.length > 0) {
+    out.push(`<pre><code>${codeLines.join("\n")}</code></pre>`);
+  }
   return out.join("\n");
 }

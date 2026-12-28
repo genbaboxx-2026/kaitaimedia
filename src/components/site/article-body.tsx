@@ -19,10 +19,10 @@ function renderInline(text: string): ReactNode[] {
     } else if (tok.startsWith("==")) {
       nodes.push(<mark key={key++}>{tok.slice(2, -2)}</mark>);
     } else if (tok.startsWith("「")) {
-      // 既存記事でも用語のかぎ括弧を視覚的に強調
+      const inner = tok.slice(1, -1);
       nodes.push(
         <strong key={key++} className="article-term">
-          {tok}
+          「{inner.includes("**") ? renderInline(inner) : inner}」
         </strong>,
       );
     } else {
@@ -48,7 +48,13 @@ function Block({ block }: { block: ContentBlock }) {
     case "paragraph":
       return <p>{renderInline(block.text)}</p>;
     case "heading3":
-      return <h3>{block.text}</h3>;
+      return <h3>{renderInline(block.text)}</h3>;
+    case "code":
+      return (
+        <pre className="my-4 overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm leading-relaxed text-slate-800">
+          <code>{block.text}</code>
+        </pre>
+      );
     case "callout":
       return (
         <div className="article-callout">

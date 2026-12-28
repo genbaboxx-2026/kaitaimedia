@@ -6,6 +6,7 @@ import {
   type AdminStatus,
 } from "@/lib/admin-data";
 import type { ArticleType } from "@/lib/types";
+import { parseArticleGoal, type ArticleGoal } from "@/lib/article-goal";
 import { toTokyoDateIso } from "@/lib/format";
 
 interface DbArticle {
@@ -14,6 +15,7 @@ interface DbArticle {
   title: string;
   status: string;
   article_type: ArticleType;
+  article_goal?: ArticleGoal | null;
   body?: string | null;
   excerpt: string | null;
   seo_title: string | null;
@@ -69,13 +71,23 @@ async function fetchYesterdayViewCounts(
 const STATUSES: AdminStatus[] = ["published", "draft", "unpublished", "failed"];
 
 /** 一覧用（本文なし。一覧で body を取ると遷移が遅くなる） */
-const LIST_SELECT =
+const LIST_SELECT_BASE =
   "id,slug,title,status,article_type,excerpt,seo_title,meta_description," +
   "char_count,view_count,revision_count,quality_layers_passed,quality_layers_total," +
   "failed_check_items,created_at,published_at,category:categories(slug,name)";
+const LIST_SELECT = `${LIST_SELECT_BASE},article_goal`;
 
 /** 編集画面用（本文あり） */
 const DETAIL_SELECT = `${LIST_SELECT},body`;
+const DETAIL_SELECT_BASE = `${LIST_SELECT_BASE},body`;
+
+async function selectAdminArticles(
+  queryWithSelect: (select: string) => string,
+): Promise<DbArticle[] | null> {
+  const withGoal = await restSelect<DbArticle>(queryWithSelect(LIST_SELECT), 0);
+  if (withGoal) return withGoal;
+  return restSelect<DbArticle>(queryWithSelect(LIST_SELECT_BASE), 0);
+}
 
 function toAdmin(r: DbArticle, viewCountYesterday = 0): AdminArticle {
   const failedChecks = filterActiveFailedChecks(r.failed_check_items ?? []);
@@ -90,6 +102,7 @@ function toAdmin(r: DbArticle, viewCountYesterday = 0): AdminArticle {
     categorySlug: r.category?.slug ?? "news",
     categoryName: r.category?.name ?? "未分類",
     articleType: r.article_type ?? "A",
+    articleGoal: parseArticleGoal(r.article_goal),
     status,
     charCount: r.char_count ?? 0,
     viewCount: r.view_count ?? 0,
@@ -121,9 +134,9 @@ export async function fetchAdminArticles(
   const statusFilter = opts.status
     ? `&status=${opts.status}`
     : "";
-  const rows = await restSelect<DbArticle>(
-    `articles?select=${LIST_SELECT}${statusFilter}&order=created_at.desc,id.asc`,
-    0,
+  const rows = await selectAdminArticles(
+    (select) =>
+      `articles?select=${select}${statusFilter}&order=created_at.desc,id.asc`,
   );
   if (!rows) return null;
   const yesterdayMap = await fetchYesterdayViewCounts(rows.map((r) => r.id));
@@ -132,11 +145,25 @@ export async function fetchAdminArticles(
 
 // 単一記事をIDで取得（編集画面用）。
 export async function fetchAdminArticle(id: string): Promise<AdminArticle | null> {
-  const rows = await restSelect<DbArticle>(
+  const withGoal = await restSelect<DbArticle>(
     `articles?select=${DETAIL_SELECT}&id=eq.${encodeURIComponent(id)}&limit=1`,
     0,
   );
+  const rows =
+    withGoal ??
+    (await restSelect<DbArticle>(
+      `articles?select=${DETAIL_SELECT_BASE}&id=eq.${encodeURIComponent(id)}&limit=1`,
+      0,
+    ));
   if (!rows || rows.length === 0) return null;
   const yesterdayMap = await fetchYesterdayViewCounts([rows[0].id]);
   return toAdmin(rows[0], yesterdayMap.get(rows[0].id) ?? 0);
+}
+
+export async function countPendingDrafts(): Promise<number> {
+  const rows = await restSelect<{ id: string }>(
+    "articles?select=id&status=eq.draft&order=id.asc",
+    0,
+  );
+  return rows?.length ?? 0;
 }

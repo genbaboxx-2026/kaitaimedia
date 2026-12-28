@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { getCategoryName, CATEGORIES } from "@/lib/dummy-data";
 import type { Theme, ThemePriority } from "@/lib/admin-data";
 import type { ArticleType } from "@/lib/types";
+import { ConfirmedThemesPanel } from "@/components/admin/confirmed-themes-panel";
 import {
   setSettingAction,
   addThemeAction,
@@ -160,6 +161,8 @@ export function GenerationPolicy({
           記事管理から生成、の流れです。
         </p>
       </div>
+
+      <ConfirmedThemesPanel />
 
       {/* 1カードで：フリーテキスト → ジャンル → 候補作成 */}
       <div className="mt-5 rounded-xl border border-slate-200 bg-white p-5">

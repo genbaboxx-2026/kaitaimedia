@@ -27,6 +27,7 @@ export function markdownToSections(md: string): ArticleSection[] {
   let leading: ContentBlock[] = [];
   let listBuf: string[] | null = null;
   let listOrdered = false;
+  let codeBuf: string[] | null = null;
 
   const pushBlock = (b: ContentBlock) => {
     if (current) current.blocks.push(b);
@@ -41,6 +42,20 @@ export function markdownToSections(md: string): ArticleSection[] {
 
   for (const raw of lines) {
     const line = raw.trim();
+    if (codeBuf) {
+      if (/^```/.test(line)) {
+        pushBlock({ type: "code", text: codeBuf.join("\n") });
+        codeBuf = null;
+      } else {
+        codeBuf.push(raw.replace(/\t/g, "  "));
+      }
+      continue;
+    }
+    if (/^```/.test(line)) {
+      flushList();
+      codeBuf = [];
+      continue;
+    }
     if (!line) {
       flushList();
       continue;
@@ -105,6 +120,9 @@ export function markdownToSections(md: string): ArticleSection[] {
     }
   }
   flushList();
+  if (codeBuf && codeBuf.length > 0) {
+    pushBlock({ type: "code", text: codeBuf.join("\n") });
+  }
 
   if (sections.length === 0 && leading.length > 0) {
     sections.push({ id: "sec-1", heading: "本文", blocks: leading });

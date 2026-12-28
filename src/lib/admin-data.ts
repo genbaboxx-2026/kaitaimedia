@@ -1,4 +1,5 @@
 import type { ArticleType, ArticleSection } from "@/lib/types";
+import type { ArticleGoal } from "@/lib/article-goal";
 import { ARTICLES, getCategoryName } from "@/lib/dummy-data";
 
 // 管理画面用のダミーデータ（タスク4でDB接続に置き換える）。
@@ -19,6 +20,7 @@ export interface AdminArticle {
   categorySlug: string;
   categoryName: string;
   articleType: ArticleType;
+  articleGoal?: ArticleGoal | null;
   status: AdminStatus;
   charCount: number;
   /** 累計PV */
@@ -111,6 +113,7 @@ export const ADMIN_ARTICLES: AdminArticle[] = ARTICLES.map((a, i) => {
     categorySlug: a.categorySlug,
     categoryName: getCategoryName(a.categorySlug),
     articleType: a.articleType,
+    articleGoal: a.articleGoal ?? null,
     status,
     charCount: CHAR_COUNTS[a.slug] ?? 3000,
     viewCount: 0,
@@ -180,6 +183,7 @@ export interface Theme {
   categorySlug: string;
   targetKeyword: string;
   articleType: ArticleType;
+  articleGoal?: ArticleGoal | null;
   priority: ThemePriority;
   status: ThemeStatus;
 }

@@ -12,6 +12,11 @@ import { detectNumbers } from "@/lib/number-detection";
 import { renderMarkdownToHtml } from "@/lib/markdown";
 import { excerptFrom } from "@/lib/excerpt";
 import { updateArticleAction } from "@/app/admin/(app)/articles/actions";
+import {
+  ARTICLE_GOAL_LABEL,
+  ARTICLE_GOALS,
+  type ArticleGoal,
+} from "@/lib/article-goal";
 
 // SEO 上限（本番は settings テーブルから取得する）
 const SEO_TITLE_MAX = 32;
@@ -27,6 +32,9 @@ export function ArticleEditor({ article }: { article: AdminArticle }) {
   const [title, setTitle] = useState(article.title);
   const [slug, setSlug] = useState(article.slug);
   const [categorySlug, setCategorySlug] = useState(article.categorySlug);
+  const [articleGoal, setArticleGoal] = useState<ArticleGoal | "">(
+    article.articleGoal ?? "",
+  );
   const [tags, setTags] = useState(article.tags.join(", "));
   const [body, setBody] = useState(article.body);
   const [seoTitle, setSeoTitle] = useState(article.seoTitle);
@@ -146,6 +154,7 @@ export function ArticleEditor({ article }: { article: AdminArticle }) {
           .split(",")
           .map((t) => t.trim())
           .filter(Boolean),
+        articleGoal: articleGoal === "" ? null : articleGoal,
       });
       if (res.ok) {
         setSaved(true);
@@ -310,6 +319,23 @@ export function ArticleEditor({ article }: { article: AdminArticle }) {
                 {CATEGORIES.map((c) => (
                   <option key={c.slug} value={c.slug}>
                     {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-sm font-semibold text-slate-700">記事の目的</label>
+              <select
+                value={articleGoal}
+                onChange={(e) =>
+                  setArticleGoal(e.target.value as ArticleGoal | "")
+                }
+                className={field}
+              >
+                <option value="">未設定（カテゴリー基準のPR）</option>
+                {ARTICLE_GOALS.map((g) => (
+                  <option key={g} value={g}>
+                    {ARTICLE_GOAL_LABEL[g]}
                   </option>
                 ))}
               </select>

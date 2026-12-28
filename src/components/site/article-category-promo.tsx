@@ -1,19 +1,26 @@
 import { BakusoqSidebarBanner } from "@/components/site/bakusoq-modal";
 import { NinkuboxxSidebarBanner } from "@/components/site/ninkuboxx-modal";
 import {
-  promoProductForCategory,
+  promoPlanForArticle,
   type PromoPlacement,
 } from "@/lib/promo/placement";
+import type { ArticleGoal } from "@/lib/article-goal";
 
-/** 経営・採用は NiNKU BOXX、それ以外は BAKUSOQ。本文中・本文末用。 */
+/** 型があれば型でPRを決める。未保存はカテゴリー基準。 */
 export function ArticleCategoryPromo({
   categorySlug,
+  articleGoal,
   placement,
 }: {
   categorySlug: string;
+  articleGoal?: ArticleGoal | null;
   placement: PromoPlacement;
 }) {
-  const product = promoProductForCategory(categorySlug);
+  const plan = promoPlanForArticle({ articleGoal, categorySlug });
+  if (placement === "body" && !plan.showBody) return null;
+  if (placement === "footer" && !plan.showFooter) return null;
+  if (!plan.product) return null;
+  const product = plan.product;
   const wrapClass =
     placement === "body"
       ? "mx-auto my-8 w-full max-w-[360px] lg:hidden"

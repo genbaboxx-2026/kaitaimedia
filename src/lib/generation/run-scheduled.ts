@@ -140,10 +140,20 @@ export async function runScheduledGeneration(
         break;
       }
 
-      const batch = await runGenerationBatch({ count: 1 });
+      const batch = await runGenerationBatch({ count: 1, forceDraft: true });
       publishedDrafts += batch.publishedDrafts;
       allResults.push(...batch.results);
       for (const r of batch.results) {
+        if (r.skipToNextGoal) {
+          try {
+            const { advanceGoalCursor } = await import(
+              "@/lib/generation/goal-sequence"
+            );
+            await advanceGoalCursor();
+          } catch (e) {
+            console.error("[schedule] 生成順の更新に失敗", e);
+          }
+        }
         if (
           (r.status === "published" || r.status === "draft") &&
           r.articleId

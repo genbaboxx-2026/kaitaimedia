@@ -23,6 +23,8 @@ const CHECK_KEYS = [
   "seo_length",
   "link_alive",
   "source_url",
+  "ai_work_text",
+  "duplicate_heading",
   "title_similarity",
   "body_similarity",
   "ai_quality",
@@ -39,6 +41,8 @@ const CHECK_DEFAULT_ENABLED: Record<(typeof CHECK_KEYS)[number], boolean> = {
   seo_length: true,
   link_alive: false,
   source_url: false,
+  ai_work_text: true,
+  duplicate_heading: true,
   title_similarity: false,
   body_similarity: false,
   ai_quality: false,
@@ -72,7 +76,32 @@ export async function buildThresholds(
     enabled,
     ngExpressions,
     numberExclusions,
+    aiWorkTextPatterns: parseAiWorkTextPatterns(
+      getString(settings, "ai_work_text_patterns", ""),
+    ),
   };
+}
+
+const DEFAULT_AI_WORK_TEXT_PATTERNS = [
+  "以下のように修正します",
+  "修正版",
+  "承知しました",
+  "修正しました",
+  "以下に修正",
+];
+
+function parseAiWorkTextPatterns(raw: string): string[] {
+  if (!raw.trim()) return [...DEFAULT_AI_WORK_TEXT_PATTERNS];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((x): x is string => typeof x === "string" && x.trim() !== "");
+  } catch {
+    return raw
+      .split(/[\n,]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
 }
 
 export async function runQualityChecks(

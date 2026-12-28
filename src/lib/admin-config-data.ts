@@ -36,6 +36,7 @@ export interface GenerationSettings {
   perArticleCostLimitUsd: number;
   aiModel: string;
   checks: Record<string, boolean>;
+  generationGoalSequence: string;
 }
 
 // リンク死活・類似度・AI定性は運用上OFFのため設定UIからも除外（DBキーは残す）。
@@ -45,6 +46,8 @@ export const CHECK_ITEMS: { key: string; label: string; layer: number }[] = [
   { key: "heading", label: "見出し階層", layer: 1 },
   { key: "ng_expression", label: "禁止表現", layer: 1 },
   { key: "seo_length", label: "SEO文字数", layer: 1 },
+  { key: "ai_work_text", label: "AI作業文の混入", layer: 1 },
+  { key: "duplicate_heading", label: "同じ見出しの重複", layer: 1 },
 ];
 
 export const AI_MODELS = ["claude-sonnet-5", "claude-opus-4-8", "claude-haiku-4-5-20251001"];
@@ -77,6 +80,8 @@ export const DEFAULT_SETTINGS: GenerationSettings = {
   perArticleCostLimitUsd: 3,
   aiModel: "claude-sonnet-5",
   checks: Object.fromEntries(CHECK_ITEMS.map((c) => [c.key, true])),
+  generationGoalSequence:
+    '["deal","field","deal","industry","people","deal","field","people","deal","industry"]',
 };
 
 // ---------------- プロンプト管理 ----------------

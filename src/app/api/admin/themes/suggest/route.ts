@@ -22,6 +22,11 @@ export async function POST(req: Request) {
   const count = body.count ?? 20;
   const instruction = (body.instruction ?? "").slice(0, 500);
 
-  const { themes, source } = await suggestThemes(count, instruction);
-  return NextResponse.json({ themes, source });
+  try {
+    const { themes, source } = await suggestThemes(count, instruction);
+    return NextResponse.json({ themes, source });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return NextResponse.json({ error: message, themes: [] }, { status: 502 });
+  }
 }
