@@ -39,7 +39,7 @@ const ALL_NEWS_SOURCES: NewsSource[] = [
     name: "産業廃棄物ニュース",
     feedUrl: "https://www.sanpai-news.com/feed/",
     requireIncludeKeyword: false,
-    enabled: true,
+    enabled: false,
   },
   {
     id: "google_news",
@@ -47,18 +47,13 @@ const ALL_NEWS_SOURCES: NewsSource[] = [
     feedUrl:
       "https://news.google.com/rss/search?q=%E8%A7%A3%E4%BD%93%E5%B7%A5%E4%BA%8B+OR+%E7%94%A3%E6%A5%AD%E5%BB%83%E6%A3%84%E7%89%A9+OR+%E5%BB%BA%E8%A8%AD%E3%83%AA%E3%82%B5%E3%82%A4%E3%82%AF%E3%83%AB&hl=ja&gl=JP&ceid=JP:ja",
     requireIncludeKeyword: true,
-    // 実行時に isGoogleNewsEnabled() で上書き判定
-    enabled: true,
+    enabled: false,
   },
 ];
 
-/** 有効な取得ソースのみ（Googleは env で無効化可） */
+/** 有効な取得ソースのみ。緊急対応として国土交通省だけを返す */
 export function getEnabledNewsSources(): NewsSource[] {
-  const googleOn = isGoogleNewsEnabled();
-  return ALL_NEWS_SOURCES.filter((s) => {
-    if (s.id === "google_news") return googleOn;
-    return s.enabled;
-  });
+  return ALL_NEWS_SOURCES.filter((s) => s.enabled && s.id === "mlit");
 }
 
 /** 解体・建設・産廃に関連する必須語（いずれか一致） */
@@ -123,4 +118,16 @@ export const NEWS_EXCLUDE_KEYWORDS = [
   "ゲーム実況",
   "YouTuber",
   "まとめサイト",
+  // 法的リスクのある見出しは掲載しない
+  "監督処分",
+  "行政処分",
+  "指名停止",
+  "事故",
+  "死亡",
+  "倒産",
+  "破産",
+  "逮捕",
+  "書類送検",
+  "許可取消",
+  "取り消し",
 ] as const;

@@ -97,7 +97,22 @@ export async function generateEditorialBody(input: {
  * editorial_body が空のニュースへ、上限件数まで自社解説を生成して保存する。
  * ANTHROPIC_API_KEY 未設定や設定OFFのときはスキップ（RSS取得自体は成功扱い）。
  */
+/** 緊急対応: AI解説の新規生成を止める。再開は後日の確認画面とセット */
+const STOP_NEWS_EDITORIAL_GENERATION = true;
+
 export async function generateMissingEditorials(): Promise<GenerateEditorialResult> {
+  if (STOP_NEWS_EDITORIAL_GENERATION) {
+    console.log("[editorial] 緊急対応のため自社解説の生成を停止");
+    return {
+      attempted: 0,
+      generated: 0,
+      reused: 0,
+      skipped: true,
+      skipReason: "緊急対応のため自社解説の生成を停止",
+      errors: [],
+    };
+  }
+
   if (!process.env.ANTHROPIC_API_KEY) {
     console.log(
       "[editorial] ANTHROPIC_API_KEY 未設定のため自社解説の生成をスキップ",

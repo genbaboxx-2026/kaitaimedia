@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getCategoryName } from "@/lib/dummy-data";
 import {
-  getApprovedSnsTrends,
   getLatestArticles,
   getLatestNews,
   getRankingArticles,
@@ -12,7 +11,6 @@ import { SITE_DESCRIPTION } from "@/lib/seo";
 import type { Article } from "@/lib/types";
 import { Eyecatch } from "@/components/site/eyecatch";
 import { NewsListItem } from "@/components/site/news-list-item";
-import { SnsTrendList } from "@/components/site/sns-trend-list";
 import { FeedSectionHeader } from "@/components/site/feed-section-header";
 import { ArrowIcon } from "@/components/site/icons";
 import { SidebarPromoStack } from "@/components/site/sidebar-promo-banners";
@@ -65,17 +63,15 @@ function SecondaryArticleCard({ article }: { article: Article }) {
 export const revalidate = 300; // ISR: 5分
 
 export default async function HomePage() {
-  const [news, articles, ranking, snsTrends] = await Promise.all([
+  const [news, articles, ranking] = await Promise.all([
     getLatestNews(12),
     getLatestArticles(13),
     getRankingArticles(5),
-    getApprovedSnsTrends(5),
   ]);
 
   const [lead, ...rest] = articles;
   const secondary = rest.slice(0, 6); // 注目の記事：3列×2行
   const newsRows = news.slice(0, 12); // デスクトップ：2列×6行
-  const snsRows = snsTrends.slice(0, 5);
   const rankingRows = ranking.slice(0, 5);
   const articleFeed = rest.slice(0, 10); // モバイル「記事」セクション：最新記事の次から公開順に最大10件
 
@@ -176,18 +172,10 @@ export default async function HomePage() {
           </section>
         )}
 
-        {/* 広告：BAKUSOQ / NiNKUBOXX（記事一覧の下・SNSの前） */}
+        {/* 広告：BAKUSOQ / NiNKUBOXX（記事一覧の下） */}
         <section className="border-t border-slate-100 px-4 py-5">
           <SidebarPromoStack />
         </section>
-
-        {/* SNS（最大10件） */}
-        {snsRows.length > 0 && (
-          <section className="border-t border-slate-100">
-            <FeedSectionHeader title="SNSトレンド" />
-            <SnsTrendList items={snsRows} />
-          </section>
-        )}
       </div>
 
       {/* ========== デスクトップ：ポータル風レイアウト ========== */}
@@ -302,19 +290,6 @@ export default async function HomePage() {
                 </ol>
               </div>
 
-              {snsRows.length > 0 && (
-                <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                  <SectionTitle>
-                    <span className="text-base">SNSトレンド</span>
-                  </SectionTitle>
-                  <p className="mt-1 text-[11px] text-slate-400">
-                    2日以内を優先 · いいね順 · タップで投稿を表示
-                  </p>
-                  <div className="mt-2">
-                    <SnsTrendList items={snsRows} compact />
-                  </div>
-                </div>
-              )}
             </aside>
           </div>
         </div>

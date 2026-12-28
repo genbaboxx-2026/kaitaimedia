@@ -10,7 +10,6 @@ import {
   ALL_ARTICLES_NEWEST,
   ARTICLES,
   CATEGORIES,
-  DUMMY_NEWS,
   getArticleBySlug as dummyGetArticleBySlug,
   getArticlesByCategory as dummyGetArticlesByCategory,
   getRelatedArticles as dummyGetRelatedArticles,
@@ -21,6 +20,10 @@ import { markdownToSections } from "@/lib/markdown-to-sections";
 import { dedupeNewsByStory } from "@/lib/news/title-key";
 import { excerptFrom } from "@/lib/excerpt";
 import { toTokyoDateIso } from "@/lib/format";
+import {
+  isPublishableMlitNews,
+  isSelfMadeNewsImageUrl,
+} from "@/lib/news/publish";
 
 // 公開サイトのデータ層。
 // Supabase（service_role, REST）から公開記事を取得し、未接続・空・失敗時はダミーへフォールバックする。
@@ -244,17 +247,25 @@ export async function getNewsSitemapEntries(
 ): Promise<{ id: string; lastModified: string }[]> {
   const rows = await restSelect<{
     id: string;
+    title: string;
+    source_id: string;
     published_at: string | null;
     fetched_at: string;
   }>(
-    `news_items?select=id,published_at,fetched_at&is_visible=eq.true&order=published_at.desc.nullslast,fetched_at.desc&limit=${limit}`,
+    `news_items?select=id,title,source_id,published_at,fetched_at&is_visible=eq.true&source_id=eq.mlit&order=published_at.desc.nullslast,fetched_at.desc&limit=${limit}`,
     REVALIDATE,
   );
-  if (!rows) return [];
-  return rows.map((r) => ({
-    id: r.id,
-    lastModified: r.published_at ?? r.fetched_at,
-  }));
+  if (!rows) {
+    throw new Error("ニュースサイトマップの取得に失敗しました");
+  }
+  return rows
+    .filter((r) =>
+      isPublishableMlitNews({ sourceId: r.source_id, title: r.title }),
+    )
+    .map((r) => ({
+      id: r.id,
+      lastModified: r.published_at ?? r.fetched_at,
+    }));
 }
 
 export async function getAllArticleSlugs(): Promise<string[]> {
@@ -311,26 +322,35 @@ function mapNews(r: NewsRow): NewsItem {
     sourceId: r.source_id,
     sourceName: r.source_name,
     publishedAt: r.published_at ?? r.fetched_at,
-    imageUrl: r.image_url ?? undefined,
+    imageUrl: isSelfMadeNewsImageUrl(r.image_url)
+      ? (r.image_url ?? undefined)
+      : undefined,
     summary: r.summary ?? undefined,
-    editorialBody: r.editorial_body ?? undefined,
   };
 }
 
 const NEWS_SELECT =
   "id,title,url,source_id,source_name,published_at,fetched_at,image_url,summary,editorial_body";
 
+function publishableNews(rows: NewsRow[]): NewsItem[] {
+  return rows
+    .filter((r) =>
+      isPublishableMlitNews({ sourceId: r.source_id, title: r.title }),
+    )
+    .map(mapNews);
+}
+
 export async function getLatestNews(limit = 30): Promise<NewsItem[]> {
   // 同話題の別メディアが混ざるので多めに取ってから見出し類似で間引く
   const fetchLimit = Math.min(120, Math.max(limit * 4, limit));
   const rows = await restSelect<NewsRow>(
-    `news_items?select=${NEWS_SELECT}&is_visible=eq.true&order=published_at.desc.nullslast,fetched_at.desc&limit=${fetchLimit}`,
+    `news_items?select=${NEWS_SELECT}&is_visible=eq.true&source_id=eq.mlit&order=published_at.desc.nullslast,fetched_at.desc&limit=${fetchLimit}`,
     REVALIDATE,
   );
-  if (rows && rows.length > 0) {
-    return dedupeNewsByStory(rows.map(mapNews)).slice(0, limit);
+  if (!rows) {
+    throw new Error("ニュース一覧の取得に失敗しました");
   }
-  return DUMMY_NEWS.slice(0, limit);
+  return dedupeNewsByStory(publishableNews(rows)).slice(0, limit);
 }
 
 export async function getNewsById(id: string): Promise<NewsItem | null> {
@@ -339,8 +359,11 @@ export async function getNewsById(id: string): Promise<NewsItem | null> {
     `news_items?select=${NEWS_SELECT}&id=eq.${encodeURIComponent(id)}&is_visible=eq.true&limit=1`,
     REVALIDATE,
   );
-  if (rows && rows.length > 0) return mapNews(rows[0]);
-  return DUMMY_NEWS.find((n) => n.id === id) ?? null;
+  if (!rows) {
+    throw new Error("ニュース詳細の取得に失敗しました");
+  }
+  const item = publishableNews(rows)[0];
+  return item ?? null;
 }
 
 // ---- SNSトレンド（採用済みのみ公開） ----

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { NewsItem } from "@/lib/types";
 import { formatRelativeJa } from "@/lib/format";
-import { isUsableNewsImageUrl } from "@/lib/news/image-url";
+import { isSelfMadeNewsImageUrl } from "@/lib/news/publish";
 
 const THUMB_TONES = [
   "from-[#1e3a5f] to-[#0f2744]",
@@ -21,18 +21,18 @@ function toneFor(seed: string): string {
 }
 
 /**
- * NewsPicks風：左に見出し＋メタ、右に写真サムネ。
- * imageUrl が無い場合は /api/news/[id]/thumb でOGP取得を試みる。
+ * 左に見出し＋メタ、右に自社生成サムネ。
+ * 外部画像は表示しない。自社画像が無いときはプレースホルダ。
  */
 export function NewsListItem({ item }: { item: NewsItem }) {
   const tone = toneFor(`${item.sourceId}:${item.sourceName}`);
   const displaySource = item.sourceName.replace(/^Googleニュース\s*\/\s*/, "");
-  // 汎用OGP（NHK共通アイキャッチ等）は無視して個別サムネAPIへ
   const src =
-    item.imageUrl && isUsableNewsImageUrl(item.imageUrl)
+    item.imageUrl && isSelfMadeNewsImageUrl(item.imageUrl)
       ? item.imageUrl
-      : `/api/news/${item.id}/thumb`;
+      : null;
   const [failed, setFailed] = useState(false);
+  const showImage = Boolean(src) && !failed;
 
   return (
     <article className="border-b border-slate-100">
@@ -55,7 +55,7 @@ export function NewsListItem({ item }: { item: NewsItem }) {
         </div>
 
         <div className="relative mt-0.5 aspect-[16/10] w-[112px] shrink-0 overflow-hidden rounded-[4px] bg-slate-200 sm:w-[128px] md:w-[140px]">
-          {!failed ? (
+          {showImage && src ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={src}
