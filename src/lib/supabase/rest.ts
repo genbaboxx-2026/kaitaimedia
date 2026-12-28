@@ -17,6 +17,15 @@ function headers(key: string): Record<string, string> {
   };
 }
 
+const PAGE_SIZE = 1000;
+
+function queryLimit(pathAndQuery: string): number | null {
+  const m = /(?:^|[?&])limit=(\d+)/.exec(pathAndQuery);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? n : null;
+}
+
 export async function restSelect<T>(
   pathAndQuery: string,
   revalidate = 300,
@@ -24,13 +33,31 @@ export async function restSelect<T>(
   const creds = serviceCreds();
   if (!creds) return null;
 
+  const hardLimit = queryLimit(pathAndQuery);
+  const out: T[] = [];
+  let offset = 0;
+
   try {
-    const res = await fetch(`${creds.url}/rest/v1/${pathAndQuery}`, {
-      headers: headers(creds.key),
-      next: { revalidate },
-    });
-    if (!res.ok) return null; // 権限不足・未接続などは null（呼び出し側でダミーにフォールバック）
-    return (await res.json()) as T[];
+    for (;;) {
+      const remaining =
+        hardLimit == null ? PAGE_SIZE : Math.min(PAGE_SIZE, hardLimit - out.length);
+      if (remaining <= 0) break;
+
+      const res = await fetch(`${creds.url}/rest/v1/${pathAndQuery}`, {
+        headers: {
+          ...headers(creds.key),
+          Range: `${offset}-${offset + remaining - 1}`,
+        },
+        next: { revalidate },
+      });
+      if (!res.ok) return out.length > 0 ? out : null;
+      const rows = (await res.json()) as T[];
+      out.push(...rows);
+      if (rows.length < remaining) break;
+      if (hardLimit != null && out.length >= hardLimit) break;
+      offset += rows.length;
+    }
+    return out;
   } catch {
     return null;
   }
@@ -111,6 +138,7 @@ export async function restDelete(pathAndQuery: string): Promise<void> {
 }
 
 // RPC（関数呼び出し）。例: match_articles_by_title
+// PostgREST の void 関数は 204 No Content を返す。これを成功として扱う。
 export async function restRpc<T>(
   fn: string,
   args: Record<string, unknown>,
@@ -124,8 +152,33 @@ export async function restRpc<T>(
       body: JSON.stringify(args),
     });
     if (!res.ok) return null;
-    return (await res.json()) as T;
+    if (res.status === 204) return null;
+    const text = await res.text();
+    if (!text) return null;
+    return JSON.parse(text) as T;
   } catch {
     return null;
+  }
+}
+
+/** void RPC 向け。204 / 空ボディを成功として扱う。 */
+export async function restRpcOk(
+  fn: string,
+  args: Record<string, unknown>,
+): Promise<boolean> {
+  const creds = serviceCreds();
+  if (!creds) return false;
+  try {
+    const res = await fetch(`${creds.url}/rest/v1/rpc/${fn}`, {
+      method: "POST",
+      headers: headers(creds.key),
+      body: JSON.stringify(args),
+    });
+    if (!res.ok) return false;
+    if (res.status === 204) return true;
+    await res.text();
+    return true;
+  } catch {
+    return false;
   }
 }

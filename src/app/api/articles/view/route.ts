@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { restRpc } from "@/lib/supabase/rest";
+import { restRpcOk } from "@/lib/supabase/rest";
 
 const BOT_UA =
   /bot|crawl|spider|slurp|facebookexternalhit|preview|headless|wget|curl|python-requests|scrapy|bytespider|gptbot|claudebot|anthropic|bingpreview/i;
@@ -20,7 +20,8 @@ export async function POST(req: Request) {
     if (!slug) return NextResponse.json({ ok: false }, { status: 400 });
 
     const visitorKey = String(body.visitorKey ?? "").trim();
-    await restRpc("increment_article_view", {
+    // 204 を成功として扱う。失敗時も再試行しない（PV二重計上防止）。
+    await restRpcOk("increment_article_view", {
       p_slug: slug,
       ...(visitorKey ? { p_visitor_key: visitorKey } : {}),
     });

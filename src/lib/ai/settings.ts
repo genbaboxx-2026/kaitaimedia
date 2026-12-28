@@ -9,7 +9,10 @@ interface SettingRow {
 }
 
 export async function loadSettings(): Promise<Record<string, string>> {
-  const rows = await restSelect<SettingRow>("settings?select=key,value", 0);
+  const rows = await restSelect<SettingRow>(
+    "settings?select=key,value&order=key.asc",
+    0,
+  );
   const map: Record<string, string> = {};
   if (rows) {
     for (const r of rows) {

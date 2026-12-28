@@ -119,7 +119,7 @@ async function fetchPublished(
 // 新着（公開日の新しい順）
 export async function getLatestArticles(limit?: number): Promise<Article[]> {
   const rows = await fetchPublished(
-    `order=published_at.desc.nullslast,created_at.desc${limit ? `&limit=${limit}` : ""}`,
+    `order=published_at.desc.nullslast,created_at.desc,id.asc${limit ? `&limit=${limit}` : ""}`,
   );
   if (rows && rows.length > 0) return rows;
   const list = ALL_ARTICLES_NEWEST;
@@ -127,7 +127,9 @@ export async function getLatestArticles(limit?: number): Promise<Article[]> {
 }
 
 export async function getAllArticles(): Promise<Article[]> {
-  const rows = await fetchPublished("order=published_at.desc.nullslast,created_at.desc");
+  const rows = await fetchPublished(
+    "order=published_at.desc.nullslast,created_at.desc,id.asc",
+  );
   if (rows && rows.length > 0) return rows;
   return ALL_ARTICLES_NEWEST;
 }
@@ -257,7 +259,7 @@ export async function getNewsSitemapEntries(
 
 export async function getAllArticleSlugs(): Promise<string[]> {
   const rows = await restSelect<{ slug: string }>(
-    "articles?select=slug&status=eq.published",
+    "articles?select=slug&status=eq.published&order=slug.asc",
     REVALIDATE,
   );
   if (rows && rows.length > 0) return rows.map((r) => r.slug);

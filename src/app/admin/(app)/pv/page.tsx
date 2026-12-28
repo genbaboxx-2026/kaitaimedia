@@ -1,10 +1,16 @@
 import { PvTable } from "@/components/admin/pv-table";
-import { fetchPvTable } from "@/lib/admin/fetch-pv";
+import { fetchPvTable, parsePvPeriod } from "@/lib/admin/fetch-pv";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminPvPage() {
-  const data = await fetchPvTable();
+export default async function AdminPvPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ days?: string }>;
+}) {
+  const sp = await searchParams;
+  const period = parsePvPeriod(sp.days);
+  const data = await fetchPvTable(period);
 
   return (
     <div className="mx-auto max-w-[1400px]">

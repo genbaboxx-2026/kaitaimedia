@@ -2,9 +2,10 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import type { PromoClickRow, PvTableData } from "@/lib/admin/fetch-pv";
+import { useRouter } from "next/navigation";
+import type { PromoClickRow, PvPeriod, PvTableData } from "@/lib/admin/fetch-pv";
 
-type PeriodKey = 7 | 14 | 30 | 90 | "all";
+type PeriodKey = PvPeriod;
 type Metric = "pv" | "uu" | "both";
 
 const PERIODS: { key: PeriodKey; label: string }[] = [
@@ -84,13 +85,11 @@ function DateHeaders({
 }
 
 export function PvTable({ data }: { data: PvTableData }) {
-  const [period, setPeriod] = useState<PeriodKey>(14);
+  const router = useRouter();
+  const period = data.period;
   const [metric, setMetric] = useState<Metric>("both");
 
-  const dates = useMemo(() => {
-    if (period === "all") return data.dates;
-    return data.dates.slice(-period);
-  }, [data.dates, period]);
+  const dates = data.dates;
 
   const enriched = useMemo(() => {
     return data.rows.map((row) => {
@@ -217,7 +216,7 @@ export function PvTable({ data }: { data: PvTableData }) {
               <button
                 key={String(p.key)}
                 type="button"
-                onClick={() => setPeriod(p.key)}
+                onClick={() => router.push(`/admin/pv?days=${p.key}`)}
                 className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                   period === p.key
                     ? "bg-navy-800 text-white"
@@ -379,7 +378,7 @@ export function PvTable({ data }: { data: PvTableData }) {
 
       <p className="text-xs text-slate-400">
         日付は JST。UU
-        はブラウザ単位のユニーク（計測開始以降のみ。過去分の遡及は不可）。バナークリックはサイドバーPRを開いた回数です。
+        はブラウザ単位のユニーク（計測開始以降のみ。過去分の遡及は不可）。バナークリックはPRを開いた回数です（位置別SQL適用後はサイドバー・本文中・本文末）。
       </p>
     </div>
   );
@@ -429,7 +428,10 @@ function PromoClickSection({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.product} className="hover:bg-slate-50/70">
+              <tr
+                key={`${row.product}-${row.placement}`}
+                className="hover:bg-slate-50/70"
+              >
                 <td
                   className={`${CELL} sticky left-0 z-10 bg-white px-2 text-[13px] font-medium text-slate-900`}
                 >

@@ -135,7 +135,7 @@ export async function countTodaysGeneratedArticles(
 ): Promise<number> {
   const dayStartUtc = jstDayStartUtcIso(jstDate);
   const logs = await restSelect<{ id: string }>(
-    `generation_logs?select=id&started_at=gte.${encodeURIComponent(dayStartUtc)}&article_id=not.is.null&error_message=is.null&status=in.(published,draft)`,
+    `generation_logs?select=id&started_at=gte.${encodeURIComponent(dayStartUtc)}&article_id=not.is.null&error_message=is.null&status=in.(published,draft)&order=id.asc`,
     0,
   );
   return logs?.length ?? 0;
@@ -147,7 +147,7 @@ export async function countTodaysGenerationAttempts(
 ): Promise<number> {
   const dayStartUtc = jstDayStartUtcIso(jstDate);
   const logs = await restSelect<{ id: string }>(
-    `generation_logs?select=id&started_at=gte.${encodeURIComponent(dayStartUtc)}`,
+    `generation_logs?select=id&started_at=gte.${encodeURIComponent(dayStartUtc)}&order=id.asc`,
     0,
   );
   return logs?.length ?? 0;

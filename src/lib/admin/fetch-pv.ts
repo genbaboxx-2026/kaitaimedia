@@ -1,6 +1,8 @@
 import "server-only";
 import { restSelect } from "@/lib/supabase/rest";
 
+export type PvPeriod = 7 | 14 | 30 | 90 | "all";
+
 export type PvArticleRow = {
   id: string;
   slug: string;
@@ -15,21 +17,21 @@ export type PvArticleRow = {
 };
 
 export type PromoProduct = "bakusoq" | "ninkuboxx";
+export type PromoPlacement = "sidebar" | "body" | "footer";
 
 export type PromoClickRow = {
   product: PromoProduct;
+  placement: PromoPlacement | "all";
   label: string;
   daily: Record<string, number>;
 };
 
 export type PvTableData = {
-  /** 新しい日付が右（今日まで）。計測開始〜今日の全日 */
   dates: string[];
   rows: PvArticleRow[];
-  /** サイドバーPRバナークリック（テーブル未作成時は空） */
   promoClicks: PromoClickRow[];
-  /** 日次データの最古日（表示用） */
   earliestDate: string;
+  period: PvPeriod;
 };
 
 interface DbArticle {
@@ -51,6 +53,7 @@ interface DbPromoClick {
   product: string;
   click_date: string;
   click_count: number | null;
+  placement?: string | null;
 }
 
 interface DbDateOnly {
@@ -59,9 +62,22 @@ interface DbDateOnly {
 }
 
 const PROMO_LABELS: Record<PromoProduct, string> = {
-  bakusoq: "BAKUSOQ バナー",
-  ninkuboxx: "NiNKU BOXX バナー",
+  bakusoq: "BAKUSOQ",
+  ninkuboxx: "NiNKU BOXX",
 };
+
+const PLACEMENT_LABELS: Record<PromoPlacement, string> = {
+  sidebar: "サイドバー",
+  body: "本文中",
+  footer: "本文末",
+};
+
+export function parsePvPeriod(raw: string | undefined): PvPeriod {
+  if (raw === "all") return "all";
+  const n = Number(raw);
+  if (n === 7 || n === 14 || n === 30 || n === 90) return n;
+  return 14;
+}
 
 function tokyoTodayIso(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -72,7 +88,6 @@ function tokyoTodayIso(now = new Date()): string {
   }).format(now);
 }
 
-/** 暦日 YYYY-MM-DD に日数を足す（タイムゾーンに依存しない） */
 function addCalendarDays(iso: string, delta: number): string {
   const [y, m, d] = iso.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + delta));
@@ -86,7 +101,6 @@ function buildDateRangeInclusive(from: string, to: string): string[] {
   if (from > to) return [to];
   const out: string[] = [];
   let cur = from;
-  // 安全上限: 約3年分
   for (let i = 0; i < 1100 && cur <= to; i += 1) {
     out.push(cur);
     cur = addCalendarDays(cur, 1);
@@ -97,11 +111,11 @@ function buildDateRangeInclusive(from: string, to: string): string[] {
 async function fetchEarliestDate(today: string): Promise<string> {
   const [viewMin, promoMin] = await Promise.all([
     restSelect<DbDateOnly>(
-      "article_daily_views?select=view_date&order=view_date.asc&limit=1",
+      "article_daily_views?select=view_date&order=view_date.asc,article_id.asc&limit=1",
       0,
     ),
     restSelect<DbDateOnly>(
-      "promo_daily_clicks?select=click_date&order=click_date.asc&limit=1",
+      "promo_daily_clicks?select=click_date&order=click_date.asc,product.asc&limit=1",
       0,
     ),
   ]);
@@ -115,19 +129,63 @@ async function fetchEarliestDate(today: string): Promise<string> {
   return candidates.reduce((a, b) => (a < b ? a : b));
 }
 
-async function fetchPromoClickRows(from: string): Promise<PromoClickRow[]> {
-  const empty: PromoClickRow[] = (
-    Object.keys(PROMO_LABELS) as PromoProduct[]
-  ).map((product) => ({
-    product,
-    label: PROMO_LABELS[product],
-    daily: {},
-  }));
+function emptyPromoRows(withPlacement: boolean): PromoClickRow[] {
+  const products = Object.keys(PROMO_LABELS) as PromoProduct[];
+  if (!withPlacement) {
+    return products.map((product) => ({
+      product,
+      placement: "all" as const,
+      label: `${PROMO_LABELS[product]} バナー`,
+      daily: {},
+    }));
+  }
+  const placements: PromoPlacement[] = ["sidebar", "body", "footer"];
+  const rows: PromoClickRow[] = [];
+  for (const product of products) {
+    for (const placement of placements) {
+      rows.push({
+        product,
+        placement,
+        label: `${PROMO_LABELS[product]}（${PLACEMENT_LABELS[placement]}）`,
+        daily: {},
+      });
+    }
+  }
+  return rows;
+}
 
-  const rows = await restSelect<DbPromoClick>(
-    `promo_daily_clicks?select=product,click_date,click_count&click_date=gte.${from}&order=click_date.asc&limit=20000`,
+async function fetchPromoClickRows(from: string): Promise<PromoClickRow[]> {
+  const placed = await restSelect<DbPromoClick>(
+    `promo_daily_clicks?select=product,click_date,click_count,placement&click_date=gte.${from}&order=click_date.asc,product.asc,placement.asc`,
     0,
   );
+  if (placed) {
+    const byKey = new Map<string, Record<string, number>>();
+    for (const r of placed) {
+      const product = r.product as PromoProduct;
+      if (!(product in PROMO_LABELS)) continue;
+      const placement = (
+        r.placement === "body" || r.placement === "footer"
+          ? r.placement
+          : "sidebar"
+      ) as PromoPlacement;
+      const key = `${product}:${placement}`;
+      const date = String(r.click_date).slice(0, 10);
+      const map = byKey.get(key) ?? {};
+      map[date] = (map[date] ?? 0) + (r.click_count ?? 0);
+      byKey.set(key, map);
+    }
+    return emptyPromoRows(true).map((row) => ({
+      ...row,
+      daily: byKey.get(`${row.product}:${row.placement}`) ?? {},
+    }));
+  }
+
+  const rows = await restSelect<DbPromoClick>(
+    `promo_daily_clicks?select=product,click_date,click_count&click_date=gte.${from}&order=click_date.asc,product.asc`,
+    0,
+  );
+  const empty = emptyPromoRows(false);
   if (!rows) return empty;
 
   const byProduct = new Map<PromoProduct, Record<string, number>>();
@@ -136,47 +194,49 @@ async function fetchPromoClickRows(from: string): Promise<PromoClickRow[]> {
     if (!(product in PROMO_LABELS)) continue;
     const date = String(r.click_date).slice(0, 10);
     const map = byProduct.get(product) ?? {};
-    map[date] = r.click_count ?? 0;
+    map[date] = (map[date] ?? 0) + (r.click_count ?? 0);
     byProduct.set(product, map);
   }
 
-  return (Object.keys(PROMO_LABELS) as PromoProduct[]).map((product) => ({
-    product,
-    label: PROMO_LABELS[product],
-    daily: byProduct.get(product) ?? {},
+  return empty.map((row) => ({
+    ...row,
+    daily: byProduct.get(row.product) ?? {},
   }));
 }
 
 /**
- * 公開記事の日次PV/UU表データ（計測開始日〜今日の全期間を返す）。
- * UI側で 7/14/30/90/全て に切り出す。
+ * 公開記事の日次PV/UU表。
+ * 7/14/30/90 は DB 側で期間を絞る。all は計測開始日〜今日。
  */
-export async function fetchPvTable(): Promise<PvTableData | null> {
+export async function fetchPvTable(
+  period: PvPeriod = 14,
+): Promise<PvTableData | null> {
   const today = tokyoTodayIso();
   const earliestDate = await fetchEarliestDate(today);
-  const dates = buildDateRangeInclusive(earliestDate, today);
-  const from = dates[0] ?? today;
+  const from =
+    period === "all" ? earliestDate : addCalendarDays(today, -(period - 1));
+  const rangeFrom = from < earliestDate ? earliestDate : from;
+  const dates = buildDateRangeInclusive(rangeFrom, today);
 
   const articles = await restSelect<DbArticle>(
     "articles?select=id,slug,title,view_count,category:categories(name)" +
-      "&status=eq.published&order=view_count.desc.nullslast,published_at.desc.nullslast&limit=500",
+      "&status=eq.published&order=view_count.desc.nullslast,published_at.desc.nullslast,id.asc",
     0,
   );
   if (!articles) return null;
 
   const [dailyRowsRaw, promoClicks] = await Promise.all([
     restSelect<DbDailyView>(
-      `article_daily_views?select=article_id,view_date,view_count,unique_count&view_date=gte.${from}&order=view_date.asc&limit=50000`,
+      `article_daily_views?select=article_id,view_date,view_count,unique_count&view_date=gte.${rangeFrom}&view_date=lte.${today}&order=view_date.asc,article_id.asc`,
       0,
     ),
-    fetchPromoClickRows(from),
+    fetchPromoClickRows(rangeFrom),
   ]);
 
-  // unique_count 未マイグレーション時は PV のみでフォールバック
   const dailyRows =
     dailyRowsRaw ??
     (await restSelect<DbDailyView>(
-      `article_daily_views?select=article_id,view_date,view_count&view_date=gte.${from}&order=view_date.asc&limit=50000`,
+      `article_daily_views?select=article_id,view_date,view_count&view_date=gte.${rangeFrom}&view_date=lte.${today}&order=view_date.asc,article_id.asc`,
       0,
     ));
 
@@ -202,14 +262,12 @@ export async function fetchPvTable(): Promise<PvTableData | null> {
     dailyUu: byArticleUu.get(a.id) ?? {},
   }));
 
-  // 直近30日PVが多い順（同点は累計）
-  const recent = dates.slice(-30);
   rows.sort((a, b) => {
-    const pa = recent.reduce((s, d) => s + (a.daily[d] ?? 0), 0);
-    const pb = recent.reduce((s, d) => s + (b.daily[d] ?? 0), 0);
+    const pa = dates.reduce((s, d) => s + (a.daily[d] ?? 0), 0);
+    const pb = dates.reduce((s, d) => s + (b.daily[d] ?? 0), 0);
     if (pb !== pa) return pb - pa;
     return b.viewCount - a.viewCount;
   });
 
-  return { dates, rows, promoClicks, earliestDate: from };
+  return { dates, rows, promoClicks, earliestDate, period };
 }

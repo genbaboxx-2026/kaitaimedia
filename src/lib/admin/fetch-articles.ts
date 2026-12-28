@@ -56,7 +56,7 @@ async function fetchYesterdayViewCounts(
   const yesterday = tokyoYesterdayIso();
   const inList = articleIds.map(encodeURIComponent).join(",");
   const rows = await restSelect<DbDailyView>(
-    `article_daily_views?select=article_id,view_count&view_date=eq.${yesterday}&article_id=in.(${inList})`,
+    `article_daily_views?select=article_id,view_count&view_date=eq.${yesterday}&article_id=in.(${inList})&order=article_id.asc`,
     0,
   );
   if (!rows) return map;
@@ -122,7 +122,7 @@ export async function fetchAdminArticles(
     ? `&status=${opts.status}`
     : "";
   const rows = await restSelect<DbArticle>(
-    `articles?select=${LIST_SELECT}${statusFilter}&order=created_at.desc`,
+    `articles?select=${LIST_SELECT}${statusFilter}&order=created_at.desc,id.asc`,
     0,
   );
   if (!rows) return null;

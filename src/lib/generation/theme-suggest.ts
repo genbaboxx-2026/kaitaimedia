@@ -171,11 +171,11 @@ async function recentCalcTemplateUsed(): Promise<boolean> {
     const iso = since.toISOString();
     const [articles, themes] = await Promise.all([
       restSelect<{ title: string }>(
-        `articles?select=title&created_at=gte.${encodeURIComponent(iso)}`,
+        `articles?select=title&created_at=gte.${encodeURIComponent(iso)}&order=id.asc`,
         0,
       ),
       restSelect<{ title: string }>(
-        `themes?select=title&created_at=gte.${encodeURIComponent(iso)}`,
+        `themes?select=title&created_at=gte.${encodeURIComponent(iso)}&order=id.asc`,
         0,
       ),
     ]);
@@ -208,8 +208,8 @@ export async function suggestThemes(
     const calcUsed = await recentCalcTemplateUsed();
 
     const [articleRows, themeRows] = await Promise.all([
-      restSelect<{ title: string }>("articles?select=title", 0),
-      restSelect<{ title: string }>("themes?select=title", 0),
+      restSelect<{ title: string }>("articles?select=title&order=id.asc", 0),
+      restSelect<{ title: string }>("themes?select=title&order=id.asc", 0),
     ]);
     const existing = [
       ...(articleRows ?? []).map((r) => r.title),
